@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-02
+
 ### Added
 
 - Joined top-bar notch beside the GNOME Shell clock (`clock • player`) that fits constrained titles with `fitNotchTitle` (dropping trailing bracketed groups, preserving LTR/RTL direction, and cutting only at word boundaries with ellipsis using Pango measurement) while keeping full titles inside the card.
@@ -21,3 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GTK 4 / Libadwaita Preferences window (`prefs.js`) with Motion (`Full` / `Calm`), top-bar title width, recordable global toggle shortcut with GNOME conflict warnings, opt-in GNOME media-controls hider (`GnomeMediaHider`), opt-in sound reactivity toggle with clear microphone-indicator disclosure, and optional Spotify account setup.
 - Optional Spotify integration (`SpotifyHost`, `spotifyAuth.js`, `spotifyClient.js`, `spotifySecret.js`): Like button with spark burst and collapsed-by-default `"Up next"` queue drawer using PKCE with loopback callback (`http://127.0.0.1/callback`), async Secret Service (`libsecret`) token storage, and zero loaded modules or background activity when signed out.
 - User-local installer (`install.sh`), uninstaller (`uninstall.sh`), repeatable allowlisted zip packager (`tools/package.sh`), repository hygiene check (`tools/check-repo.sh`), unit tests (`tests/run.sh`), Preferences Broadway smoke test (`tools/qa/test-prefs.sh`), packaging tests (`tests/test-install.sh`), headless GNOME Shell QA harness (`tools/qa/run.sh`), translation template (`po/hippocrene.pot`), and Arabic translation (`po/ar.po`).
+
+[Unreleased]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/hamza-gouda1/hippocrene/releases/tag/v0.1.0
