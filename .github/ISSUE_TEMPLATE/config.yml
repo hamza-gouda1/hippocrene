@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Hamza Gouda
+
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security or privacy vulnerability privately
+    url: https://github.com/hamza-gouda1/hippocrene/security/advisories/new
+    about: Please do not open public issues for security vulnerabilities.

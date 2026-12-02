@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Hamza Gouda
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]*.[0-9]*.[0-9]*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libglib2.0-bin gettext
+
+      - name: Verify release tag matches metadata.json version-name
+        run: |
+          meta_ver=$(python3 -c 'import json; print(json.load(open("extension/metadata.json"))["version-name"])')
+          expected="v${meta_ver}"
+          if [[ $GITHUB_REF_NAME != "$expected" ]]; then
+            printf 'Tag %s does not match extension/metadata.json version (%s)\n' "$GITHUB_REF_NAME" "$expected" >&2
+            exit 1
+          fi
+
+      - name: Build and verify repeatable release archive
+        run: |
+          ./tools/package.sh --out-dir dist
+          ./tools/package.sh --verify dist/*.shell-extension.zip
+
+      - name: Create GitHub release with archive and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            dist/*.shell-extension.zip \
+            dist/SHA256SUMS \
+            --verify-tag \
+            --generate-notes

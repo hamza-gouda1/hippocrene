@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Hamza Gouda
+
+name: Check
+
+on:
+  push:
+    branches:
+      - main
+      - first-release
+  pull_request:
+    branches:
+      - main
+      - first-release
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install runtime and build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gjs \
+            gnome-shell \
+            gir1.2-soup-3.0 \
+            gir1.2-secret-1 \
+            gir1.2-adw-1 \
+            gir1.2-gtk-4.0 \
+            libgdk-pixbuf2.0-bin \
+            libgtk-4-bin \
+            dbus-daemon \
+            libglib2.0-bin \
+            gsettings-desktop-schemas \
+            libpulse-dev \
+            pkg-config \
+            shellcheck \
+            gettext \
+            unzip \
+            python3-pil \
+            python3-yaml
+          if ! command -v node >/dev/null 2>&1; then
+            sudo apt-get install -y --no-install-recommends nodejs
+          fi
+
+      - name: Verify required tools and typelibs
+        run: |
+          for cmd in gjs node shellcheck glib-compile-schemas xgettext msgfmt msgcmp gtk4-broadwayd gdk-pixbuf-thumbnailer dbus-run-session pkg-config unzip cargo rustc; do
+            command -v "$cmd" >/dev/null 2>&1
+          done
+          pkg-config --exists libpulse-simple
+          test -f /usr/lib/gnome-shell/Gvc-1.0.typelib
+          test -f /usr/share/gnome-shell/org.gnome.Shell.Extensions.src.gresource
+
+      - name: Repository policy, headers, syntax, schemas and translations
+        run: ./tools/check-repo.sh
+
+      - name: Rust helper fmt, clippy, unit tests and release build
+        run: |
+          cargo fmt --manifest-path helper/Cargo.toml -- --check
+          cargo clippy --manifest-path helper/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path helper/Cargo.toml
+          cargo build --release --locked --offline --manifest-path helper/Cargo.toml
+
+      - name: JavaScript unit and D-Bus integration tests
+        run: ./tests/run.sh
+
+      - name: GTK 4 / Libadwaita Preferences smoke tests (Broadway)
+        run: ./tools/qa/test-prefs.sh
+
+      - name: Installer, uninstaller and repeatable archive tests
+        run: ./tests/test-install.sh
+
+      - name: Package verification
+        run: ./tools/package.sh --out-dir "$RUNNER_TEMP/hippocrene-pkg"

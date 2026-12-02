@@ -1,0 +1,53 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Hamza Gouda
+
+name: Bug report
+description: Report a bug in Hippocrene
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug. Please describe what happened and include your environment details below.
+        For security or privacy vulnerabilities, use GitHub's **Report a vulnerability** option on the **Security** tab instead of a public issue.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps needed to trigger the issue.
+      placeholder: |
+        1. Open Hippocrene from the top bar
+        2. Switch track / open app drawer / toggle setting
+        3. Observe ...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Distribution, GNOME Shell version, Wayland/X11, display scaling, and theme/extensions involved.
+      placeholder: "Ubuntu 24.04, GNOME Shell 46.0, Wayland, 1x scale"
+    validations:
+      required: true
+  - type: checkboxes
+    id: toggles
+    attributes:
+      label: Relevant options enabled
+      options:
+        - label: "Sound helper (React to sound)"
+        - label: "Hide GNOME's own media controls"
+        - label: "Optional Spotify Like & Up next queue"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or errors
+      description: Output from `journalctl -f -o cat /usr/bin/gnome-shell` (remove any track titles or personal details first).
+      render: text
