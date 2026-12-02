@@ -1,0 +1,388 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Hamza Gouda
+# Translation template for Hippocrene.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: Hippocrene 0.1.0\n"
+"Report-Msgid-Bugs-To: https://github.com/hamza-gouda1/hippocrene/issues\n"
+"POT-Creation-Date: 2026-12-02 01:15+0200\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: Hamza Gouda\n"
+"Language-Team: none\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: extension/prefs.js:22
+msgid "Press a key together with Ctrl, Alt, or Super."
+msgstr ""
+
+#: extension/prefs.js:24
+msgid "Press a non-modifier key along with the modifier."
+msgstr ""
+
+#: extension/prefs.js:26
+msgid "Include Ctrl, Alt, or Super with that key."
+msgstr ""
+
+#: extension/prefs.js:28
+msgid "Include Ctrl, Alt, or Super so regular typing keeps working."
+msgstr ""
+
+#: extension/prefs.js:60
+msgid "General"
+msgstr ""
+
+#: extension/prefs.js:65
+msgid "Appearance"
+msgstr ""
+
+#: extension/prefs.js:66
+msgid "Full"
+msgstr ""
+
+#: extension/prefs.js:66
+msgid "Calm"
+msgstr ""
+
+#: extension/prefs.js:68
+msgid "Motion"
+msgstr ""
+
+#: extension/prefs.js:69
+msgid "How strongly the liquid moves. System animations-off always wins."
+msgstr ""
+
+#: extension/prefs.js:98
+msgid "Top bar title width"
+msgstr ""
+
+#: extension/prefs.js:99
+msgid "Maximum width in pixels for the title in the top bar."
+msgstr ""
+
+#: extension/prefs.js:108
+msgid "Controls"
+msgstr ""
+
+#: extension/prefs.js:111
+msgid "Open or close the card"
+msgstr ""
+
+#: extension/prefs.js:112
+msgid "No shortcut is set by default."
+msgstr ""
+
+#: extension/prefs.js:119
+msgid "Disabled"
+msgstr ""
+
+#: extension/prefs.js:123 extension/prefs.js:157
+msgid "Set…"
+msgstr ""
+
+#: extension/prefs.js:126
+msgid "Set keyboard shortcut"
+msgstr ""
+
+#: extension/prefs.js:129
+msgid "Clear shortcut"
+msgstr ""
+
+#: extension/prefs.js:133
+msgid "Clear keyboard shortcut"
+msgstr ""
+
+#: extension/prefs.js:142
+msgid "Shortcut conflict"
+msgstr ""
+
+#: extension/prefs.js:157
+msgid "Change…"
+msgstr ""
+
+#: extension/prefs.js:161
+#, javascript-format
+msgid "Already used by: %s"
+msgstr ""
+
+#: extension/prefs.js:181
+msgid "Set shortcut"
+msgstr ""
+
+#: extension/prefs.js:193
+msgid "Press the new shortcut, Backspace to clear, or Escape to cancel."
+msgstr ""
+
+#: extension/prefs.js:198
+msgid "Include Ctrl, Alt, or Super."
+msgstr ""
+
+#: extension/prefs.js:204 extension/prefs.js:353
+msgid "Cancel"
+msgstr ""
+
+#: extension/prefs.js:244 extension/prefs.js:249
+msgid "That key combination cannot be used as a shortcut."
+msgstr ""
+
+#: extension/prefs.js:269
+msgid "Hide GNOME's own media controls"
+msgstr ""
+
+#: extension/prefs.js:270
+msgid ""
+"Hides the built-in player in the notification list while Hippocrene is "
+"enabled. Restores it automatically when turned off or disabled."
+msgstr ""
+
+#: extension/prefs.js:277
+msgid "Sound"
+msgstr ""
+
+#: extension/prefs.js:279
+msgid "React to sound"
+msgstr ""
+
+#: extension/prefs.js:280
+msgid ""
+"Moves the liquid with your speaker output. GNOME shows its microphone icon "
+"while this is on, although only speaker output is read—never a microphone—"
+"and no audio is stored."
+msgstr ""
+
+#: extension/prefs.js:292
+msgid "Sound helper is not executable"
+msgstr ""
+
+#: extension/prefs.js:293
+msgid "Sound helper not installed"
+msgstr ""
+
+#: extension/prefs.js:294
+msgid ""
+"Hippocrene works without it using gentle motion. Run install.sh to build the "
+"sound helper."
+msgstr ""
+
+#: extension/prefs.js:306
+msgid "Spotify"
+msgstr ""
+
+#: extension/prefs.js:307
+msgid ""
+"Optional Like button and Up next queue for Spotify. Enter your own Spotify "
+"app Client ID (Development Mode requires Spotify Premium) and register "
+"http://127.0.0.1/callback as its Redirect URI. Sign-in tokens are stored "
+"only in your system keyring."
+msgstr ""
+
+#: extension/prefs.js:311
+msgid "Client ID"
+msgstr ""
+
+#: extension/prefs.js:335
+msgid "Spotify requires libsoup-3.0 and libsecret support."
+msgstr ""
+
+#: extension/prefs.js:340
+msgid "Account"
+msgstr ""
+
+#: extension/prefs.js:347
+msgid "Log in"
+msgstr ""
+
+#: extension/prefs.js:351
+msgid "Log in to Spotify"
+msgstr ""
+
+#: extension/prefs.js:357
+msgid "Cancel Spotify sign-in"
+msgstr ""
+
+#: extension/prefs.js:359
+msgid "Log out"
+msgstr ""
+
+#: extension/prefs.js:364
+msgid "Log out of Spotify"
+msgstr ""
+
+#: extension/prefs.js:388
+msgid "Waiting for Spotify sign-in in your browser…"
+msgstr ""
+
+#: extension/prefs.js:390
+msgid "Signing out…"
+msgstr ""
+
+#: extension/prefs.js:394
+msgid "Signed in (tokens stored in keyring)"
+msgstr ""
+
+#: extension/prefs.js:396
+msgid "Enter the 32-character hexadecimal Client ID from your Spotify app."
+msgstr ""
+
+#: extension/prefs.js:398
+msgid "Not signed in"
+msgstr ""
+
+#: extension/prefs.js:442
+msgid "Spotify sign-in failed."
+msgstr ""
+
+#: extension/prefs.js:465 extension/prefs.js:468
+msgid "Could not clear Spotify keyring tokens."
+msgstr ""
+
+#: extension/lib/card.js:335
+msgid "Spotify is signed out."
+msgstr ""
+
+#: extension/lib/card.js:337
+msgid "Spotify rate limit active. Try again shortly."
+msgstr ""
+
+#: extension/lib/card.js:339
+msgid "Spotify session not found. Sign in in settings."
+msgstr ""
+
+#: extension/lib/card.js:341
+msgid "Spotify session expired. Sign in again in settings."
+msgstr ""
+
+#: extension/lib/card.js:343
+msgid "Spotify permission denied. Check app access in settings."
+msgstr ""
+
+#: extension/lib/card.js:345
+msgid "Could not update liked state."
+msgstr ""
+
+#: extension/lib/card.js:347
+msgid "Could not load Up next queue."
+msgstr ""
+
+#: extension/lib/card.js:349
+msgid "Spotify service unavailable."
+msgstr ""
+
+#: extension/lib/card.js:351
+msgid "Spotify response could not be read."
+msgstr ""
+
+#: extension/lib/card.js:353
+msgid "Spotify response exceeded size limit."
+msgstr ""
+
+#: extension/lib/card.js:355
+msgid "Spotify request timed out."
+msgstr ""
+
+#: extension/lib/card.js:638
+msgid "Shuffle"
+msgstr ""
+
+#: extension/lib/card.js:641
+msgid "Repeat"
+msgstr ""
+
+#: extension/lib/card.js:652
+msgid "Previous"
+msgstr ""
+
+#: extension/lib/card.js:655
+msgid "Back 10 seconds"
+msgstr ""
+
+#: extension/lib/card.js:662 extension/lib/card.js:1328
+msgid "Play"
+msgstr ""
+
+#: extension/lib/card.js:674
+msgid "Forward 10 seconds"
+msgstr ""
+
+#: extension/lib/card.js:675
+msgid "Next"
+msgstr ""
+
+#: extension/lib/card.js:685 extension/lib/card.js:699
+#: extension/lib/card.js:1344
+msgid "Mute"
+msgstr ""
+
+#: extension/lib/card.js:687 extension/lib/card.js:701
+msgid "Volume"
+msgstr ""
+
+#: extension/lib/card.js:1210
+#, javascript-format
+msgid "Open %s"
+msgstr ""
+
+#: extension/lib/card.js:1306
+msgid "Repeat one"
+msgstr ""
+
+#: extension/lib/card.js:1307
+msgid "Repeat all"
+msgstr ""
+
+#: extension/lib/card.js:1307
+msgid "Repeat off"
+msgstr ""
+
+#: extension/lib/card.js:1328
+msgid "Pause"
+msgstr ""
+
+#: extension/lib/card.js:1344
+msgid "Unmute"
+msgstr ""
+
+#: extension/lib/card.js:1663
+msgid "Playback position"
+msgstr ""
+
+#: extension/lib/card.js:1664
+#, javascript-format
+msgid "%s of %s"
+msgstr ""
+
+#: extension/lib/card.js:1688
+#, javascript-format
+msgid "%d app"
+msgid_plural "%d apps"
+msgstr[0] ""
+msgstr[1] ""
+
+#: extension/lib/card.js:1725 extension/lib/card.js:1864
+msgid "Like this track"
+msgstr ""
+
+#: extension/lib/card.js:1766 extension/lib/card.js:1785
+msgid "Up next"
+msgstr ""
+
+#: extension/lib/card.js:1864
+msgid "Remove from liked songs"
+msgstr ""
+
+#: extension/lib/card.js:2094
+msgid "Loading queue…"
+msgstr ""
+
+#: extension/lib/card.js:2130
+msgid "Queue is empty"
+msgstr ""
+
+#: extension/lib/card.js:2330 extension/lib/card.js:2342
+#, javascript-format
+msgid "%s volume"
+msgstr ""
