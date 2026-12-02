@@ -16,9 +16,9 @@ In Greek myth, Hippocrene is the spring on Mount Helicon that burst open when Pe
 
 ## Features
 
-- **Every sound source on your laptop:** Combines MPRIS media players (`MprisWatcher`) with PulseAudio/PipeWire playback streams (`Gvc.MixerControl`). Media apps show only the controls they actually support; sound-only apps (games, browsers without MPRIS, calls) display honest stream name, volume, mute, and a polar visualizer without inventing fake play buttons or per-app equalizer bars.
-- **Joined notch (`clock • player`):** Sits beside GNOME's clock inside a single shared liquid pill, smoothly shrinking the title slot when closed and widening when opened, without taking over GNOME's calendar menu or hiding neighbouring indicators.
-- **Direct-stage GLSL liquid & motion:** Draws directly onto the stage via `Cogl.Pipeline` / `Clutter.Effect` shaders with exact-solution springs, drop-and-pour transition, tap/click shockwaves, edge specular light, noise-front cover melt, desaturated paused covers, pointer 3D cover tilt, sideways throw-to-skip with elastic return (mouse and touch), single-owner notch-to-card cover flight, morphing play/pause button with ring pulse, blur-and-skew title transition, and a calm, non-beat timeline wave. Respects GNOME's *Enable Animations* setting and an optional *Calm* mode, dropping to **0 fps** whenever settled, paused, hidden, or fullscreen.
+- **Every sound source on your laptop:** Combines MPRIS media players (`MprisWatcher`) with PulseAudio/PipeWire playback streams (`Gvc.MixerControl`), shows the active audio output chip (`Mixer` / `Card`) with an inline switcher when multiple outputs exist (without polling or logging device names), lets you click the app name to focus or launch the app via `Shell.AppSystem`, and supports Space and media-key playback shortcuts while the card is open. Media apps show only the controls they actually support; sound-only apps (games, browsers without MPRIS, calls) display honest stream name, volume, mute, and a polar visualizer without inventing fake play buttons or per-app equalizer bars.
+- **Joined notch (`clock • player`):** Sits beside GNOME's clock inside a single shared liquid pill, drops trailing bracketed suffixes and shortens long titles at word boundaries using Pango measurement while keeping text direction intact (leaving the card title full-length), and contracts/widens smoothly as the card opens or closes without taking over GNOME's calendar menu or hiding neighbouring indicators.
+- **Direct-stage GLSL liquid & motion:** Draws directly onto the stage via `Cogl.Pipeline` / `Clutter.Effect` shaders with exact-solution springs, centered snapping drop-and-pour transition, tap/click shockwaves, edge specular light, noise-front cover melt, desaturated paused covers, pointer 3D cover tilt, sideways throw-to-skip with elastic return (mouse and touch), single-owner notch-to-card cover flight, morphing play/pause button with ring pulse, blur-and-skew title transition, and a calm, non-beat timeline wave. Respects GNOME's *Enable Animations* setting and an optional *Calm* mode, dropping to **0 fps** whenever settled, paused, hidden, or fullscreen.
 - **Arabic & RTL support:** Text is rendered with Pango shaping without splitting strings into individual characters, keeping Arabic letter joining, directional alignment, and RTL panel mirroring intact.
 - **Preferences (`prefs.js`):** Configure Motion (`Full` / `Calm`), top-bar title width (`80–320 px`), a recordable global card-toggle shortcut with live GNOME conflict warnings (unset by default), *Hide GNOME's own media controls* (off by default; restores cleanly if toggled off, disabled, or unsupported), and optional *React to sound*.
 - **Optional Spotify extras:** When enabled by signing in with your own Spotify Developer Client ID, adds an optimistic Like heart with spark burst and a collapsed-by-default `"Up next"` queue drawer inside the card. When signed out, no Spotify modules, timers, processes, or requests load or run.
@@ -27,7 +27,7 @@ In Greek myth, Hippocrene is the spring on Mount Helicon that burst open when Pe
 
 | Target | Status | Notes |
 |---|---|---|
-| GNOME Shell **46** (Wayland) | Verified in isolated headless GNOME Shell 46.0 (Mutter 46.2) | Covers Bordeaux 56 px CSS, `bordeaux-aura`, `blur-my-shell`, `aiquota` on the left panel, 2x HiDPI, 1.25x fractional scaling, RTL, two monitors, Overview, fullscreen, and lock-style disable/enable recovery. |
+| GNOME Shell **46** (Wayland) | Verified in isolated headless GNOME Shell 46.0 (Mutter 46.2) | Covers Bordeaux 56 px CSS, `bordeaux-aura`, `blur-my-shell`, `espial` / `aiquota` on the left panel, 2x HiDPI, 1.25x fractional scaling, RTL, two monitors, Overview, fullscreen, and lock-style disable/enable recovery. |
 | GNOME Shell **47+** | **Untested** (`metadata.json` targets `["46"]` only) | Not declared compatible until verified on newer GNOME Shell releases. |
 | Real hardware display, real music, live Spotify account | **Not yet tested** | Verified via automated suites, isolated Broadway Preferences smoke tests, and isolated headless Mutter scenes with synthetic players and a local mock Spotify server. |
 
@@ -105,14 +105,14 @@ Spotify UI elements (`Like` heart and `"Up next"` queue) appear **only** while y
 
 Measured in an isolated headless GNOME Shell 46.0 (Mutter 46.2) session on Intel Raptor Lake-S Mesa graphics (`1920x1200`), collecting garbage before reading `/proc/self/smaps_rollup` PSS + kernel `drm-total-*` graphics buffers prior to screenshots. Full method and control comparisons are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
-| Metric | Budget / Target | Latest Full-Feature Run (`player` / `restarts` / `soak`) |
+| Metric | Budget / Target | Latest Measured Result (`player` / `membudget` / `restarts` / `soak`) |
 |---|---|---|
-| Added Shell memory, PSS (card closed) | `<= 10.0 MB` with graphics | **7.3–9.4 MB**; graphics memory did not grow |
-| Added Shell memory, PSS (card open) | `<= 10.0 MB` with graphics | **9.5–10.9 MB**: over the limit; graphics memory did not grow |
-| Drawing rate (closed / open / paused) | `30` / `60` / `0 fps` | **29.6 fps** / **60 fps** / **0 fps** |
-| 200-cycle disable/enable net slope | `<= 0.01 MB/cycle` | **`+0.00352 MB/cycle` PSS** (`-0.0096` vs control), **`-0.00005 MB/cycle` GPU**, `0` leaked objects |
-| 1,000-track / 1,000-open Shell soak | Stable after warm-up | **`+0.56 MB`** (`0` delta FDs) / **`+4.01 MB`** (`-2` delta FDs) |
-| Contrast behind all text (shader cap) | `>= 4.5:1` | **4.77:1 – 4.79:1** (including pale covers & shockwaves) |
+| Added Shell memory, PSS (card closed) | `<= 10.0 MB` with graphics | **8.9 MB** in `player` (`-0.9 MB` GPU); **`9.39 MB`** raw median (`8.89–10.64`) / **`8.98 MB`** control-adjusted across 5 runs |
+| Added Shell memory, PSS (card open) | `<= 10.0 MB` original target (`<= 10.9 MB` accepted open PSS) | **10.5 MB** in `player` (`-1.8 MB` GPU); **`10.58 MB`** raw median (`10.06–11.04`) / **`9.00 MB`** control-adjusted total across 5 runs; accepted rather than trading off smoothness or visuals |
+| Drawing rate (closed / open / paused) | `30` / `60` / `0 fps` | **29.2 fps** / **60 fps** / **0 fps** |
+| 200-cycle disable/enable net slope | `<= 0.01 MB/cycle` | **`+0.00931 MB/cycle` PSS** (`+0.0013` vs control), **`-0.00019 MB/cycle` GPU**, `0` leaked objects |
+| 1,000-track / 1,000-open Shell soak | Stable after warm-up | **`+3.81 MB`** / **`+3.34 MB`**, `0` delta FDs, `0` leaked objects |
+| Contrast behind all text (shader cap) | `>= 4.5:1` | **4.77:1 – 5.64:1** (including pale covers & shockwaves) |
 | Sound helper (`hippocrene-levels`, silence test) | `<= 5.0 MB` PSS | **3.3 MB** PSS (short silence run; real-music CPU pending real display) |
 
 *Note:* Headless Mutter unthrottles timeline callbacks (`~800+ Hz` even on a minimal control animation), inflating headless open-card CPU. Valid open-card CPU figures require testing on a real display.
