@@ -1,0 +1,416 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Copyright (C) 2026 Hamza Gouda */
+
+/* The card has no background: the liquid is drawn behind it. Text colours are
+   set on every label because the accent colour is inherited from the card. */
+
+.hippocrene-card {
+    padding: 18px;
+    spacing: 14px;
+}
+
+.hippocrene-head {
+    min-height: 148px;
+    spacing: 18px;
+}
+
+.hippocrene-info {
+    spacing: 6px;
+}
+
+.hippocrene-app {
+    spacing: 6px;
+}
+
+.hippocrene-app-icon {
+    icon-size: 16px;
+    color: #dfe2e8;
+}
+
+.hippocrene-app-name {
+    font-size: 13px;
+    color: #dfe2e8;
+}
+
+.hippocrene-app-link {
+    min-height: 34px;
+    padding: 0 8px;
+    border: 2px solid transparent;
+    border-radius: 17px;
+    font-size: 13px;
+    color: #dfe2e8;
+}
+
+.hippocrene-app-link:hover {
+    background-color: rgba(0, 0, 0, 0.24);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #f2f0f0;
+}
+
+.hippocrene-app-link:focus {
+    border-color: #f2f0f0;
+}
+
+.hippocrene-title {
+    font-size: 22px;
+    font-weight: 600;
+    color: #f2f0f0;
+}
+
+.hippocrene-subtitle {
+    font-size: 15px;
+    color: #dfe2e8;
+}
+
+.hippocrene-timeline {
+    spacing: 0;
+}
+
+/* No colour here: the played part inherits the card's accent. */
+.hippocrene-seekbar {
+    border-radius: 6px;
+    border: 2px solid transparent;
+}
+
+.hippocrene-seekbar:focus {
+    border-color: rgba(242, 240, 240, 0.7);
+}
+
+.hippocrene-time {
+    font-size: 12px;
+    font-feature-settings: "tnum";
+    color: #dfe2e8;
+}
+
+.hippocrene-controls {
+    min-height: 58px;
+}
+
+.hippocrene-group {
+    spacing: 4px;
+}
+
+.hippocrene-button {
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: 19px;
+}
+
+.hippocrene-button:hover {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.hippocrene-button:active {
+    background-color: rgba(255, 255, 255, 0.2);
+}
+
+.hippocrene-button:focus {
+    border-color: #f2f0f0;
+}
+
+.hippocrene-quiet {
+    color: #dfe2e8;
+}
+
+.hippocrene-icon {
+    icon-size: 20px;
+}
+
+.hippocrene-skip-label {
+    font-size: 10px;
+    font-weight: 700;
+    color: #dfe2e8;
+}
+
+.hippocrene-play {
+    min-width: 54px;
+    min-height: 54px;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: 31px;
+    color: #171518;
+}
+
+.hippocrene-play:hover {
+    box-shadow: inset 0 0 0 40px rgba(255, 255, 255, 0.16);
+}
+
+.hippocrene-play:focus {
+    border-color: #f2f0f0;
+}
+
+.hippocrene-play-playing {
+    border-radius: 22px;
+}
+
+.hippocrene-play .hippocrene-icon {
+    icon-size: 26px;
+    color: #171518;
+}
+
+.hippocrene-play-icon {
+    color: #171518;
+}
+
+.hippocrene-radial-icon {
+    icon-size: 38px;
+}
+
+.hippocrene-slider {
+    min-height: 34px;
+    color: #f2f0f0;
+    border-radius: 17px;
+    -barlevel-height: 4px;
+    -barlevel-background-color: rgba(255, 255, 255, 0.24);
+    -barlevel-active-background-color: #f2f0f0;
+    -barlevel-overdrive-color: #f2f0f0;
+    -barlevel-border-width: 0;
+    -slider-handle-radius: 6px;
+}
+
+.hippocrene-slider:focus {
+    background-color: rgba(255, 255, 255, 0.1);
+    -slider-handle-radius: 8px;
+}
+
+.hippocrene-volume {
+    width: 72px;
+}
+
+.hippocrene-volume-wide {
+    min-width: 72px;
+}
+
+.hippocrene-row-volume {
+    width: 112px;
+}
+
+.hippocrene-like {
+    margin-top: 2px;
+}
+
+.hippocrene-spark {
+    border-radius: 99px;
+}
+
+.hippocrene-foot {
+    spacing: 8px;
+}
+
+.hippocrene-footer {
+    min-height: 40px;
+    padding: 0 14px;
+    border: 2px solid transparent;
+    border-radius: 20px;
+    background-color: rgba(0, 0, 0, 0.22);
+    color: #f2f0f0;
+}
+
+.hippocrene-footer:hover {
+    background-color: rgba(0, 0, 0, 0.34);
+    border-color: rgba(255, 255, 255, 0.16);
+}
+
+.hippocrene-footer:focus {
+    border-color: #f2f0f0;
+}
+
+.hippocrene-footer-label {
+    font-size: 14px;
+    font-weight: 600;
+    color: #f2f0f0;
+}
+
+.hippocrene-spotify-status {
+    font-size: 12px;
+    color: #dfe2e8;
+    padding: 0 4px;
+}
+
+.hippocrene-queue-scroll {
+    max-height: 210px;
+}
+
+.hippocrene-queue-list {
+    spacing: 4px;
+}
+
+.hippocrene-queue-row {
+    spacing: 10px;
+    min-height: 36px;
+    padding: 4px 10px;
+    border-radius: 12px;
+    background-color: rgba(0, 0, 0, 0.22);
+}
+
+.hippocrene-queue-index {
+    min-width: 18px;
+    font-size: 12px;
+    font-feature-settings: "tnum";
+    color: #f2f0f0;
+}
+
+.hippocrene-queue-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #f2f0f0;
+}
+
+.hippocrene-queue-sub {
+    font-size: 12px;
+    color: #f2f0f0;
+}
+
+.hippocrene-queue-empty {
+    font-size: 13px;
+    color: #dfe2e8;
+    padding: 8px 10px;
+}
+
+.hippocrene-drawer {
+    spacing: 4px;
+}
+
+.hippocrene-row {
+    spacing: 10px;
+}
+
+.hippocrene-row-button {
+    min-height: 40px;
+    padding: 0 10px;
+    border: 2px solid transparent;
+    border-radius: 14px;
+    color: #f2f0f0;
+}
+
+.hippocrene-row-button:hover {
+    background-color: rgba(0, 0, 0, 0.24);
+    border-color: rgba(255, 255, 255, 0.14);
+}
+
+.hippocrene-row-button:focus {
+    border-color: #f2f0f0;
+}
+
+.hippocrene-row-button:checked {
+    background-color: rgba(0, 0, 0, 0.34);
+    border-color: rgba(255, 255, 255, 0.22);
+}
+
+.hippocrene-row-content {
+    spacing: 10px;
+}
+
+.hippocrene-row-icon {
+    icon-size: 20px;
+    color: #f2f0f0;
+}
+
+.hippocrene-row-name {
+    font-size: 14px;
+    color: #f2f0f0;
+}
+
+.hippocrene-row-button:checked .hippocrene-row-name {
+    font-weight: 700;
+}
+
+.hippocrene-row-check {
+    icon-size: 16px;
+    color: #f2f0f0;
+}
+
+/* The joined notch. The liquid is the background, so a theme's own capsule
+   around the centre group would add a second shape. */
+#panel #panelCenter.hippocrene-joined {
+    background: none !important;
+    background-color: transparent !important;
+    background-gradient-direction: none !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+}
+
+#panel .hippocrene-notch-button,
+#panel .hippocrene-notch-button:hover,
+#panel .hippocrene-notch-button:active,
+#panel .hippocrene-notch-button:checked,
+#panel .hippocrene-notch-button:focus,
+#panel .panel-button.hippocrene-notch-button,
+#panel .panel-button.hippocrene-notch-button:hover,
+#panel .panel-button.hippocrene-notch-button:active,
+#panel .panel-button.hippocrene-notch-button:checked,
+#panel .panel-button.hippocrene-notch-button:focus,
+#panel:overview .panel-button.hippocrene-notch-button,
+#panel:overview .panel-button.hippocrene-notch-button:hover,
+#panel:overview .panel-button.hippocrene-notch-button:active,
+#panel:overview .panel-button.hippocrene-notch-button:checked,
+#panel:overview .panel-button.hippocrene-notch-button:focus {
+    background: none !important;
+    background-color: transparent !important;
+    box-shadow: none !important;
+    color: #f2f0f0 !important;
+}
+
+#panel .hippocrene-notch-button:focus .hippocrene-notch-title {
+    text-decoration: underline;
+}
+
+#panel .hippocrene-joined .panel-button {
+    color: #f2f0f0 !important;
+}
+
+.hippocrene-pill {
+    spacing: 9px;
+}
+
+.hippocrene-thumb {
+    width: 28px;
+    height: 28px;
+}
+
+.hippocrene-notch-title {
+    font-weight: 600;
+}
+
+.hippocrene-bars {
+    spacing: 3px;
+}
+
+.hippocrene-bar {
+    width: 3px;
+    height: 14px;
+    border-radius: 2px;
+    background-color: #f2f0f0;
+}
+
+/* Opaque, or the previous cover would show through until it is removed. */
+.hippocrene-cover-empty {
+    background-color: #262b36;
+    color: #dfe2e8;
+}
+
+/* The card's menu. The Shell handles it as usual, but the liquid replaces
+   everything it would draw. */
+.hippocrene-menu {
+    -arrow-background-color: transparent !important;
+    -arrow-border-color: transparent !important;
+    -arrow-border-width: 0 !important;
+    -arrow-base: 0 !important;
+    -arrow-rise: 0 !important;
+    -boxpointer-gap: 8px !important;
+}
+
+.hippocrene-menu-content,
+.hippocrene-menu .popup-menu-content,
+.hippocrene-menu .hippocrene-menu-content {
+    background: none !important;
+    background-color: transparent !important;
+    background-gradient-direction: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
