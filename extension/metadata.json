@@ -1,0 +1,10 @@
+{
+  "uuid": "hippocrene@hamza-gouda",
+  "name": "Hippocrene",
+  "description": "A liquid media player that joins the clock in the top bar. Works with every app that makes a sound.",
+  "shell-version": ["46"],
+  "settings-schema": "org.gnome.shell.extensions.hippocrene",
+  "gettext-domain": "hippocrene",
+  "url": "https://github.com/hamza-gouda1/hippocrene",
+  "version-name": "0.1.0"
+}

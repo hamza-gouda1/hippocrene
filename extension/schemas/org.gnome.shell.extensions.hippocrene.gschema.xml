@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Hamza Gouda -->
+<schemalist gettext-domain="hippocrene">
+  <enum id="org.gnome.shell.extensions.hippocrene.motion">
+    <value nick="full" value="0"/>
+    <value nick="calm" value="1"/>
+  </enum>
+  <schema id="org.gnome.shell.extensions.hippocrene" path="/org/gnome/shell/extensions/hippocrene/">
+    <key name="motion" enum="org.gnome.shell.extensions.hippocrene.motion">
+      <default>'full'</default>
+      <summary>Motion</summary>
+      <description>How strongly the liquid moves. The system setting that turns off animations always wins.</description>
+    </key>
+    <key name="live-levels" type="b">
+      <default>false</default>
+      <summary>React to sound</summary>
+      <description>Move the liquid with the speaker output. GNOME Shell shows its microphone icon while this is in use, although no microphone is read.</description>
+    </key>
+    <key name="title-width" type="i">
+      <range min="80" max="320"/>
+      <default>148</default>
+      <summary>Title width</summary>
+      <description>The widest that the title in the top bar can be, in pixels.</description>
+    </key>
+    <key name="toggle-card" type="as">
+      <default>[]</default>
+      <summary>Open or close the card</summary>
+      <description>Keyboard shortcut that opens or closes the card.</description>
+    </key>
+    <key name="hide-gnome-media" type="b">
+      <default>false</default>
+      <summary>Hide GNOME's own media controls</summary>
+      <description>Hide the built-in media controls inside GNOME's notification list while Hippocrene is enabled.</description>
+    </key>
+    <key name="spotify-client-id" type="s">
+      <default>''</default>
+      <summary>Spotify client ID</summary>
+      <description>Your own Spotify Developer app client ID used for PKCE sign-in.</description>
+    </key>
+    <key name="spotify-connected" type="b">
+      <default>false</default>
+      <summary>Spotify signed in</summary>
+      <description>Non-secret flag indicating whether a Spotify session is stored in Secret Service.</description>
+    </key>
+    <key name="spotify-auth-rev" type="t">
+      <default>0</default>
+      <summary>Spotify session revision</summary>
+      <description>Monotonic counter updated on sign-in or sign-out so Preferences and GNOME Shell synchronize without passing tokens.</description>
+    </key>
+  </schema>
+</schemalist>

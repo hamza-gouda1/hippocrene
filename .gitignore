@@ -1,0 +1,6 @@
+/helper/target/
+/dist/
+/extension/bin/
+gschemas.compiled
+*.shell-extension.zip
+__pycache__/
