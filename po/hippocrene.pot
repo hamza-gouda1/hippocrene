@@ -386,3 +386,12 @@ msgstr ""
 #, javascript-format
 msgid "%s volume"
 msgstr ""
+
+#: extension/lib/card.js:760
+msgid "Audio output"
+msgstr ""
+
+#: extension/lib/card.js:2280
+#, javascript-format
+msgid "Audio output: %s"
+msgstr ""

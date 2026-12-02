@@ -4,8 +4,9 @@
 import {test, eq, assert, run} from './support/kit.js';
 
 import {
-    PositionClock, Throttle, artKey, buildCan, controlMode, cssColor,
-    formatTime, nextLoop, subtitleOf, titleOf, trackKey, untilNextSecond,
+    CARD_KEYS, PositionClock, Throttle, artKey, buildCan, classifyCardKey,
+    controlMode, cssColor, formatTime, nextLoop, subtitleOf, titleOf,
+    trackKey, untilNextSecond,
 } from '../extension/lib/nowPlayingLogic.js';
 
 const S = 1e6;
@@ -166,6 +167,31 @@ test('Throttle sends at most one value per interval over a long drag', () => {
     assert(sent.length <= 31, `${sent.length} sends`);
     const final = t.flush(1000);
     eq(final ?? sent.at(-1)[1], last);
+});
+
+test('classifyCardKey handles Space, Play/Pause, modifiers, Enter, Tab and arrows', () => {
+    const toggle = {symbol: CARD_KEYS.SPACE, canPlay: true, canPause: true, playing: false};
+    eq(classifyCardKey(toggle), 'toggle-play', 'Space plays when paused and canPlay');
+    eq(classifyCardKey({...toggle, playing: true}), 'toggle-play', 'Space pauses when playing and canPause');
+    eq(classifyCardKey({symbol: CARD_KEYS.KP_SPACE, canPlay: true, canPause: false, playing: false}),
+        'toggle-play', 'KP_Space toggles play');
+    eq(classifyCardKey({symbol: CARD_KEYS.AUDIO_PLAY, canPlay: true, canPause: true, playing: true}),
+        'toggle-play', 'AudioPlay toggles playback');
+    eq(classifyCardKey({symbol: CARD_KEYS.AUDIO_PAUSE, canPlay: true, canPause: true, playing: true}),
+        'toggle-play', 'AudioPause toggles playback');
+
+    eq(classifyCardKey({symbol: CARD_KEYS.SPACE, canPlay: true, canPause: false, playing: true}),
+        'consume', 'Space consumes without toggling when playing and !canPause');
+    eq(classifyCardKey({symbol: CARD_KEYS.SPACE, canPlay: false, canPause: false, playing: false}),
+        'consume', 'Space consumes without acting on uncontrollable or stream sources');
+    eq(classifyCardKey({symbol: CARD_KEYS.AUDIO_PLAY, canPlay: false, canPause: false, playing: false}),
+        'consume', 'AudioPlay consumes without acting when uncontrollable');
+
+    eq(classifyCardKey({...toggle, hasModifier: true}), 'propagate', 'Space with modifier propagates');
+    for (const sym of [0xff0d, 0xff8d, 0xff09, 0xff1b, 0xff51, 0xff53]) {
+        eq(classifyCardKey({symbol: sym, canPlay: true, canPause: true, playing: false}),
+            'propagate', `navigation/activation key 0x${sym.toString(16)} propagates`);
+    }
 });
 
 await run('nowPlayingLogic');

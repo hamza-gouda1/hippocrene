@@ -400,3 +400,12 @@ msgstr "القائمة فارغة"
 #, javascript-format
 msgid "%s volume"
 msgstr "مستوى صوت %s"
+
+#: extension/lib/card.js:760
+msgid "Audio output"
+msgstr "مخرج الصوت"
+
+#: extension/lib/card.js:2280
+#, javascript-format
+msgid "Audio output: %s"
+msgstr "مخرج الصوت: %s"

@@ -199,6 +199,52 @@
     spacing: 8px;
 }
 
+.hippocrene-output {
+    min-height: 28px;
+    max-width: 260px;
+    padding: 0 10px;
+    border: 2px solid transparent;
+    border-radius: 14px;
+    background-color: rgba(0, 0, 0, 0.2);
+    color: #dfe2e8;
+}
+
+.hippocrene-output-static {
+    background-color: rgba(0, 0, 0, 0.12);
+}
+
+.hippocrene-output:hover {
+    background-color: rgba(0, 0, 0, 0.34);
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #f2f0f0;
+}
+
+.hippocrene-output-static:hover {
+    background-color: rgba(0, 0, 0, 0.12);
+    border-color: transparent;
+    color: #dfe2e8;
+}
+
+.hippocrene-output:focus {
+    border-color: #f2f0f0;
+}
+
+.hippocrene-output-content {
+    spacing: 6px;
+}
+
+.hippocrene-output-icon,
+.hippocrene-output-chevron {
+    icon-size: 14px;
+    color: #dfe2e8;
+}
+
+.hippocrene-output-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #dfe2e8;
+}
+
 .hippocrene-footer {
     min-height: 40px;
     padding: 0 14px;

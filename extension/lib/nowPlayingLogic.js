@@ -5,6 +5,33 @@
 
 const LOOP_ORDER = ['None', 'Playlist', 'Track'];
 
+export const CARD_KEYS = Object.freeze({
+    SPACE: 0x0020,
+    KP_SPACE: 0xff80,
+    AUDIO_PLAY: 0x1008ff14,
+    AUDIO_PAUSE: 0x1008ff31,
+});
+
+/**
+ * Decides what an open card should do with a keyboard event: toggle playback
+ * on Space or hardware Play/Pause, consume safely when playback cannot be
+ * toggled so focus controls never skip or seek on Space, or propagate.
+ */
+export function classifyCardKey({
+    symbol,
+    hasModifier = false,
+    canPlay = false,
+    canPause = false,
+    playing = false,
+} = {}) {
+    if (hasModifier)
+        return 'propagate';
+    if (symbol === CARD_KEYS.SPACE || symbol === CARD_KEYS.KP_SPACE ||
+        symbol === CARD_KEYS.AUDIO_PLAY || symbol === CARD_KEYS.AUDIO_PAUSE)
+        return (playing ? canPause : canPlay) ? 'toggle-play' : 'consume';
+    return 'propagate';
+}
+
 function _finite(value, fallback) {
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }

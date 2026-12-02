@@ -15,6 +15,8 @@ import {gettext as _, ngettext} from 'resource:///org/gnome/shell/extensions/ext
 import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
 import {Emitter, detachable} from './signals.js';
 
+import {canActivateApp, resolveApp} from './appLaunchLogic.js';
+import {outputIconCandidates} from './mixerLogic.js';
 import {DEFAULT_PALETTE} from './palette.js';
 import {
     COVER_CLICK_SLOP, FramePacer, clamp, coverTilt, easeOutExpo,
@@ -25,7 +27,8 @@ import {RadialVisual} from './radialVisual.js';
 import {SeekBar} from './seekBar.js';
 import {RING_DECLARATIONS, RING_FRAGMENT} from './shaders.js';
 import {
-    Throttle, controlMode, cssColor, formatTime, untilNextSecond,
+    Throttle, classifyCardKey, controlMode, cssColor, formatTime,
+    untilNextSecond,
 } from './nowPlayingLogic.js';
 
 const WIDTH = 440;
@@ -55,7 +58,10 @@ function _volumeIcon(volume, muted) {
     return 'audio-volume-high-symbolic';
 }
 
-function _gicon(appId) {
+function _gicon(appId, app = null) {
+    const icon = app?.app_info?.get_icon?.() ?? app?.get_app_info?.()?.get_icon?.();
+    if (icon)
+        return icon;
     const id = typeof appId === 'string' ? appId.replace(/\.desktop$/, '') : '';
     if (id) {
         try {
@@ -351,11 +357,14 @@ function _translateSpotifyStatus(msg) {
 }
 
 export class Card extends Emitter {
-    constructor({model, sources, mixer, spotify = null, HeartIcon = null, makeCover}) {
+    constructor({model, sources, mixer, spotify = null, HeartIcon = null, makeCover,
+        appSystem = null}) {
         super();
         this._model = model;
         this._sources = sources;
         this._mixer = mixer;
+        this._appSystem = appSystem ?? Shell.AppSystem.get_default();
+        this._resolvedApp = null;
         this._spotify = null;
         this._HeartIcon = HeartIcon;
         this._spotifyLink = null;
@@ -373,11 +382,14 @@ export class Card extends Emitter {
         this._tickId = 0;
         this._open = false;
         this._drawerToken = 0;
+        this._outputOpen = false;
+        this._outputDrawerToken = 0;
         this._queueOpen = false;
         this._queueAnimating = false;
         this._queueDrawerToken = 0;
         this._burstSig = '';
         this._rows = new Map();
+        this._outputRows = new Map();
         this._links = [];
         this._syncing = false;
         this._dirty = true;
@@ -392,11 +404,13 @@ export class Card extends Emitter {
         const onCover = detachable(this, '_onCover');
         const onSeeked = detachable(this, '_clockUpdate');
         const onSources = detachable(this, '_onSources');
+        const onMixer = detachable(this, '_onMixer');
         this._links = [
             [model, model.connect('changed', onModel), onModel],
             [model, model.connect('cover-changed', onCover), onCover],
             [model, model.connect('seeked', onSeeked), onSeeked],
             [sources, sources.connect('changed', onSources), onSources],
+            [mixer, mixer.connect('changed', onMixer), onMixer],
         ];
         St.Settings.get().connectObject('notify::enable-animations', () => {
             if (!_animated()) {
@@ -432,8 +446,9 @@ export class Card extends Emitter {
 
     get entranceActors() {
         return [
-            this._info, this._timeline, this._controls,
-            this._footerRow, this._spotifyStatus, this._drawer, this._queueDrawer,
+            this._info, this._timeline, this._controls, this._outputRow,
+            this._footerRow, this._spotifyStatus, this._outputDrawer,
+            this._drawer, this._queueDrawer,
         ].filter(Boolean);
     }
 
@@ -455,6 +470,30 @@ export class Card extends Emitter {
 
     setEnergy(live, values) {
         this._radial?.setEnergy(live, values);
+    }
+
+    handleKeyEvent(event) {
+        if (this._destroyed || !this._shown || !this._model || !event)
+            return Clutter.EVENT_PROPAGATE;
+        const type = event.type();
+        if (type !== Clutter.EventType.KEY_PRESS && type !== Clutter.EventType.KEY_RELEASE)
+            return Clutter.EVENT_PROPAGATE;
+        const modMask = Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.MOD1_MASK |
+            Clutter.ModifierType.SUPER_MASK | Clutter.ModifierType.META_MASK;
+        const hasModifier = Boolean((event.get_state?.() ?? 0) & modMask);
+        const can = this._model.can;
+        const action = classifyCardKey({
+            symbol: event.get_key_symbol(),
+            hasModifier,
+            canPlay: Boolean(can?.play),
+            canPause: Boolean(can?.pause),
+            playing: Boolean(this._model.playing),
+        });
+        if (action === 'propagate')
+            return Clutter.EVENT_PROPAGATE;
+        if (type === Clutter.EventType.KEY_PRESS && action === 'toggle-play')
+            this._onPlay();
+        return Clutter.EVENT_STOP;
     }
 
     // ----------------------------------------------------------------- build
@@ -568,7 +607,7 @@ export class Card extends Emitter {
             x_align: Clutter.ActorAlign.START,
             y_align: Clutter.ActorAlign.CENTER,
         });
-        this._appLink.connect('clicked', () => this._model.raise());
+        this._appLink.connect('clicked', () => this.activateApp());
         this._appRow = _box({style_class: 'hippocrene-app'},
             [this._appIcon, this._appName, this._appLink]);
         this._title = new St.Label({
@@ -711,6 +750,58 @@ export class Card extends Emitter {
             this._controls.add_child(part);
         this._streamRow.x_align = Clutter.ActorAlign.FILL;
 
+        // Compact audio output device chip + collapsible picker
+        this._outputIcon = new St.Icon({
+            style_class: 'hippocrene-output-icon',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._outputLabel = new St.Label({
+            style_class: 'hippocrene-output-label',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._outputLabel.clutter_text.single_line_mode = true;
+        this._outputLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        this._outputChevron = new St.Icon({
+            icon_name: 'pan-down-symbolic',
+            style_class: 'hippocrene-output-chevron',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this._outputButton = new FlatButton({
+            style_class: 'hippocrene-output',
+            can_focus: true,
+            reactive: true,
+            track_hover: true,
+            x_expand: true,
+            x_align: Clutter.ActorAlign.END,
+            accessible_name: _('Audio output'),
+            child: _box({style_class: 'hippocrene-output-content', y_align: Clutter.ActorAlign.CENTER},
+                [this._outputIcon, this._outputLabel, this._outputChevron]),
+        });
+        this._outputButton.connect('clicked', () => {
+            if (this._outputOpen)
+                this._closeOutputDrawer(true);
+            else
+                this._openOutputDrawer(true);
+        });
+        this._outputRow = _box({
+            style_class: 'hippocrene-output-row',
+            x_expand: true,
+            visible: false,
+        }, [this._outputButton]);
+
+        this._outputDrawerBox = new FlatBox({
+            style_class: 'hippocrene-drawer',
+            vertical: true,
+        });
+        this._outputDrawer = new FlatWidget({
+            layout_manager: new Clutter.BinLayout(),
+            clip_to_allocation: true,
+            visible: false,
+            x_expand: true,
+        });
+        this._outputDrawer.add_child(this._outputDrawerBox);
+        this._outputDrawerBox.x_expand = true;
+
         // Footer (Spotify Like / Queue widgets are built lazily only once signed in)
         this._queueLabel = null;
         this._queueChevron = null;
@@ -763,20 +854,22 @@ export class Card extends Emitter {
         this._drawer.add_child(this._drawerBox);
         this._drawerBox.x_expand = true;
 
-        for (const part of [this._head, this._timeline, this._controls,
-            this._footerRow, this._drawer])
+        for (const part of [this._head, this._timeline, this._controls, this._outputRow,
+            this._outputDrawer, this._footerRow, this._drawer])
             this._root.add_child(part);
 
         this._textSlidePacer = null;
         this._textSlideTimeline = null;
 
-        this._root.connectObject('notify::mapped', () => {
-            if (!this._root.mapped)
-                this._finishTextSlide();
-            this._fitTitle();
-            this._clockUpdate();
-            this._emitResized();
-        }, this);
+        this._root.connectObject(
+            'captured-event', (_a, event) => this.handleKeyEvent(event),
+            'notify::mapped', () => {
+                if (!this._root.mapped)
+                    this._finishTextSlide();
+                this._fitTitle();
+                this._clockUpdate();
+                this._emitResized();
+            }, this);
     }
 
     _rescale() {
@@ -818,6 +911,7 @@ export class Card extends Emitter {
             this._endDrags();
             this._resetCoverTransform(false);
             this._closeDrawer(false);
+            this._closeOutputDrawer(false);
             this._closeQueueDrawer(false);
             this._rowWriter.flush();
             return;
@@ -1153,6 +1247,19 @@ export class Card extends Emitter {
         this._emitResized();
     }
 
+    _onMixer() {
+        if (this._destroyed)
+            return;
+        if (!this._shown) {
+            this._dirty = true;
+            return;
+        }
+        this._syncOutput();
+        if (this._outputOpen)
+            this._syncOutputRows();
+        this._emitResized();
+    }
+
     _onSpotify() {
         if (this._destroyed)
             return;
@@ -1191,6 +1298,40 @@ export class Card extends Emitter {
         this._play.style = `background-color: ${colour};`;
     }
 
+    _resolvePlayerApp() {
+        const entry = this._model?.entry;
+        if (!entry)
+            return null;
+        return resolveApp(this._appSystem, {
+            desktopEntry: this._model.player?.desktopEntry ?? '',
+            appId: entry.appId ?? '',
+            busName: entry.playerId ?? '',
+            identity: entry.name ?? '',
+        });
+    }
+
+    /** Opens or focuses the active media app, preferring `Shell.App.activate()`. */
+    activateApp() {
+        if (this._destroyed || !this._model)
+            return false;
+        const app = this._resolvePlayerApp() ?? this._resolvedApp;
+        if (app) {
+            try {
+                app.activate();
+                this.emit('activated');
+                return true;
+            } catch (e) {
+                // Fall back to MPRIS Raise only if activating the desktop app fails.
+            }
+        }
+        if (this._model.can?.raise) {
+            this._model.raise();
+            this.emit('activated');
+            return true;
+        }
+        return false;
+    }
+
     _sync(allowSlide = false) {
         if (this._destroyed)
             return;
@@ -1202,15 +1343,18 @@ export class Card extends Emitter {
 
         // Head
         const name = entry?.name ?? '';
+        const app = entry ? this._resolvePlayerApp() : null;
+        this._resolvedApp = app;
         _text(this._appName, name);
         this._appLink.label = name;
         this._appLink.accessible_name = name ? _('Open %s').format(name) : '';
-        const link = can.raise && name !== '';
+        const link = name !== '' && canActivateApp(app, can.raise);
         _set(this._appLink, 'visible', link);
         _set(this._appName, 'visible', !link);
-        if (entry?.appId !== this._iconId || !this._appIcon.gicon) {
-            this._iconId = entry?.appId;
-            this._appIcon.gicon = _gicon(entry?.appId);
+        const iconKey = `${entry?.appId ?? ''}\u0000${app?.get_id?.() ?? ''}`;
+        if (iconKey !== this._iconId || !this._appIcon.gicon) {
+            this._iconId = iconKey;
+            this._appIcon.gicon = _gicon(entry?.appId, app);
         }
         _text(this._title, model.title, true);
         _text(this._subtitle, model.subtitle, true);
@@ -1276,9 +1420,12 @@ export class Card extends Emitter {
         this._syncVolume();
         this._applyAccent();
 
+        this._syncOutput();
         this._syncFooter();
         if (this._open)
             this._syncRows();
+        if (this._outputOpen)
+            this._syncOutputRows();
         this._syncSpotify();
         this._cover.setPlaying(model.playing && this._shown);
         this._clockUpdate();
@@ -2015,6 +2162,8 @@ export class Card extends Emitter {
             return;
         if (this._open)
             this._closeDrawer(false);
+        if (this._outputOpen)
+            this._closeOutputDrawer(false);
         this._queueOpen = true;
         ++this._queueDrawerToken;
         this._queueChevron.icon_name = 'pan-up-symbolic';
@@ -2178,6 +2327,194 @@ export class Card extends Emitter {
         this.emit('resized');
     }
 
+    _syncOutputIcon(icon, output) {
+        const gicon = Gio.ThemedIcon.new_from_names(outputIconCandidates(output));
+        if (!icon.gicon || !icon.gicon.equal?.(gicon))
+            icon.gicon = gicon;
+    }
+
+    _syncOutput() {
+        if (this._destroyed || !this._outputRow)
+            return;
+        const outputs = this._mixer?.outputs ?? [];
+        const active = this._mixer?.activeOutput ?? null;
+        const show = active !== null;
+        _set(this._outputRow, 'visible', show);
+        if (!show) {
+            if (this._outputOpen)
+                this._closeOutputDrawer(false);
+            return;
+        }
+        const multiple = outputs.length > 1;
+        _text(this._outputLabel, active.chipLabel || active.listLabel, true);
+        this._syncOutputIcon(this._outputIcon, active);
+        _set(this._outputChevron, 'visible', multiple);
+        this._outputButton.reactive = multiple;
+        this._outputButton.can_focus = multiple;
+        if (multiple)
+            this._outputButton.remove_style_class_name('hippocrene-output-static');
+        else
+            this._outputButton.add_style_class_name('hippocrene-output-static');
+        const accessible = active.listLabel || active.chipLabel;
+        _set(this._outputButton, 'accessible_name',
+            multiple ? _('Audio output: %s').format(accessible) : accessible);
+        if (!multiple && this._outputOpen)
+            this._closeOutputDrawer(true);
+    }
+
+    _openOutputDrawer(animate) {
+        if (this._outputOpen || this._destroyed || !this._shown)
+            return;
+        if ((this._mixer?.outputs?.length ?? 0) <= 1)
+            return;
+        if (this._open)
+            this._closeDrawer(false);
+        if (this._queueOpen)
+            this._closeQueueDrawer(false);
+        this._outputOpen = true;
+        ++this._outputDrawerToken;
+        this._outputChevron.icon_name = 'pan-up-symbolic';
+        this._outputButton.add_accessible_state(Atk.StateType.EXPANDED);
+        this._outputDrawer.remove_all_transitions();
+        this._outputDrawer.show();
+        this._syncOutputRows();
+        const target = this._outputDrawerBox.get_preferred_height(this._root.width -
+            2 * Math.round(PADDING * _scale()))[1];
+        const animated = animate && _animated();
+        if (!animated) {
+            this._outputDrawer.set_height(-1);
+            this._emitResized();
+            return;
+        }
+        this._outputDrawerOpenDoneFn ??= detachable(this, '_onOutputDrawerOpened');
+        this._outputDrawer.set_height(0);
+        this._outputDrawer.ease({
+            height: target,
+            duration: DRAWER_MS,
+            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            onComplete: this._outputDrawerOpenDoneFn,
+        });
+        this._outputDrawer.disconnectObject(this);
+        this._outputDrawer.connectObject('notify::height', () => this._emitResized(), this);
+    }
+
+    _closeOutputDrawer(animate) {
+        if (this._destroyed || (!this._outputOpen && !this._outputDrawer?.visible))
+            return;
+        this._outputOpen = false;
+        const token = ++this._outputDrawerToken;
+        this._outputChevron.icon_name = 'pan-down-symbolic';
+        this._outputButton.remove_accessible_state(Atk.StateType.EXPANDED);
+        this._outputDrawerCloseDoneFn ??= detachable(this, '_onOutputDrawerClosed');
+        this._outputDrawer.remove_all_transitions();
+        if (animate && _animated() && this._shown) {
+            this._outputDrawer.disconnectObject(this);
+            this._outputDrawer.connectObject('notify::height', () => this._emitResized(), this);
+            this._outputDrawer.set_height(this._outputDrawer.height);
+            this._outputDrawer.ease({
+                height: 0,
+                duration: CLOSE_MS,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                onComplete: this._outputDrawerCloseDoneFn,
+            });
+            return;
+        }
+        this._finishOutputDrawerClose(token);
+    }
+
+    _onOutputDrawerOpened() {
+        if (this._outputOpen && !this._destroyed)
+            this._outputDrawer.set_height(-1);
+    }
+
+    _onOutputDrawerClosed() {
+        if (!this._outputOpen && !this._destroyed)
+            this._finishOutputDrawerClose(this._outputDrawerToken);
+    }
+
+    _finishOutputDrawerClose(token) {
+        if (token !== this._outputDrawerToken || this._destroyed)
+            return;
+        this._outputDrawer.disconnectObject(this);
+        this._outputDrawer.hide();
+        this._outputDrawer.set_height(-1);
+        for (const row of this._outputRows.values())
+            row.actor.destroy();
+        this._outputRows.clear();
+        this._outputDrawerBox.destroy_all_children();
+        this._emitResized();
+    }
+
+    _makeOutputRow(output) {
+        const icon = new St.Icon({style_class: 'hippocrene-row-icon'});
+        const label = new St.Label({
+            style_class: 'hippocrene-row-name',
+            y_align: Clutter.ActorAlign.CENTER,
+            x_expand: true,
+            x_align: Clutter.ActorAlign.START,
+        });
+        label.clutter_text.single_line_mode = true;
+        label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        const check = new St.Icon({
+            icon_name: 'object-select-symbolic',
+            style_class: 'hippocrene-row-check',
+            y_align: Clutter.ActorAlign.CENTER,
+            opacity: 0,
+        });
+        const button = new St.Button({
+            style_class: 'hippocrene-row-button',
+            can_focus: true,
+            reactive: true,
+            track_hover: true,
+            x_expand: true,
+            x_align: Clutter.ActorAlign.FILL,
+            accessible_role: Atk.Role.RADIO_BUTTON,
+            child: _box({style_class: 'hippocrene-row-content', x_expand: true,
+                x_align: Clutter.ActorAlign.FILL}, [icon, label, check]),
+        });
+        const row = {id: output.id, icon, label, check, button, actor: button};
+        button.connect('clicked', () => {
+            this._mixer.setOutput(row.id);
+            const [x, y] = _centre(button);
+            this.emit('ripple', x, y, 1);
+            this._closeOutputDrawer(true);
+        });
+        return row;
+    }
+
+    _syncOutputRows() {
+        if (!this._outputOpen || this._destroyed)
+            return;
+        const outputs = this._mixer?.outputs ?? [];
+        const ids = new Set(outputs.map(o => o.id));
+        for (const [id, row] of [...this._outputRows]) {
+            if (!ids.has(id)) {
+                row.actor.destroy();
+                this._outputRows.delete(id);
+            }
+        }
+        outputs.forEach((output, i) => {
+            let row = this._outputRows.get(output.id);
+            if (!row) {
+                row = this._makeOutputRow(output);
+                this._outputRows.set(output.id, row);
+                this._outputDrawerBox.insert_child_at_index(row.actor, i);
+            }
+            _text(row.label, output.listLabel || output.chipLabel, true);
+            _set(row.button, 'accessible_name', output.listLabel || output.chipLabel);
+            row.button.checked = output.active;
+            if (output.active)
+                row.button.add_accessible_state(Atk.StateType.CHECKED);
+            else
+                row.button.remove_accessible_state(Atk.StateType.CHECKED);
+            _set(row.check, 'opacity', output.active ? 255 : 0);
+            this._syncOutputIcon(row.icon, output);
+            if (this._outputDrawerBox.get_child_at_index(i) !== row.actor)
+                this._outputDrawerBox.set_child_at_index(row.actor, i);
+        });
+        this._emitResized();
+    }
+
     // ----------------------------------------------------------------- drawer
 
     _onMixerChanged() {
@@ -2190,6 +2527,8 @@ export class Card extends Emitter {
             return;
         if (this._queueOpen)
             this._closeQueueDrawer(false);
+        if (this._outputOpen)
+            this._closeOutputDrawer(false);
         this._open = true;
         const token = ++this._drawerToken;
         this._chevron.icon_name = 'pan-up-symbolic';
@@ -2441,6 +2780,7 @@ export class Card extends Emitter {
             this._root?.disconnectObject(this);
             this._coverBin?.disconnectObject(this);
             this._drawer?.disconnectObject(this);
+            this._outputDrawer?.disconnectObject(this);
             this._queueDrawer?.disconnectObject(this);
         }
         this._rowWriter?.destroy();
@@ -2451,6 +2791,10 @@ export class Card extends Emitter {
         this._drawerOpenDoneFn = null;
         this._drawerCloseDoneFn?.detach();
         this._drawerCloseDoneFn = null;
+        this._outputDrawerOpenDoneFn?.detach();
+        this._outputDrawerOpenDoneFn = null;
+        this._outputDrawerCloseDoneFn?.detach();
+        this._outputDrawerCloseDoneFn = null;
         this._queueOpenDoneFn?.detach();
         this._queueOpenDoneFn = null;
         this._queueCloseDoneFn?.detach();
@@ -2499,15 +2843,19 @@ export class Card extends Emitter {
             this._coverTilt?.remove_all_transitions();
             this._play.remove_all_transitions();
             this._drawer.remove_all_transitions();
+            this._outputDrawer?.remove_all_transitions();
             this._queueDrawer?.remove_all_transitions();
             this._root.destroy();
         }
         this._rows.clear();
+        this._outputRows.clear();
         this._likeSparks = null;
         this.disconnectAll();
         for (const prop of ['_root', '_head', '_info', '_coverBin', '_coverTilt', '_title', '_subtitle',
-            '_appRow', '_appIcon', '_appName', '_appLink', '_likeWrap', '_like', '_sparkLayer',
+            '_appRow', '_appIcon', '_appName', '_appLink', '_appSystem', '_resolvedApp', '_likeWrap', '_like', '_sparkLayer',
             '_timeline', '_elapsed', '_total', '_controls', '_left', '_middle', '_right', '_streamRow',
+            '_outputRow', '_outputButton', '_outputIcon', '_outputLabel', '_outputChevron',
+            '_outputDrawer', '_outputDrawerBox',
             '_play', '_playRing', '_playRingRgb', '_shuffle', '_repeat', '_prev', '_back', '_forward',
             '_next', '_mute', '_volume', '_streamMute', '_streamVolume', '_footerRow', '_footer',
             '_footerLabel', '_chevron', '_queueToggle', '_queueLabel', '_queueChevron',
