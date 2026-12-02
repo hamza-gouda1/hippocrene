@@ -95,14 +95,16 @@ export default async function ({wait, shot, memory, graphics, cpu}) {
     result.playingClosed = await sample(5000);
     result.mbPlayingClosed = round(await memory() - base);
     result.gpuMbClosed = gpu();
-    result.totalMbClosed = round(result.mbPlayingClosed + (result.gpuMbClosed ?? 0));
+    // Mutter frees some of its own buffers as frames run. That is not a saving
+    // made by the extension, so a drop counts as zero.
+    result.totalMbClosed = round(result.mbPlayingClosed + Math.max(0, result.gpuMbClosed ?? 0));
 
     button.menu.open();
     await wait(3000);
     result.playingOpen = await sample(5000);
     result.mbPlayingOpen = round(await memory() - base);
     result.gpuMbOpen = gpu();
-    result.totalMbOpen = round(result.mbPlayingOpen + (result.gpuMbOpen ?? 0));
+    result.totalMbOpen = round(result.mbPlayingOpen + Math.max(0, result.gpuMbOpen ?? 0));
     result.bufferMb = round(notch()._liquid.actor.width * notch()._liquid.actor.height * 4 / 1048576);
     expect(result.totalMbClosed <= 10, `closed memory within 10 MB (${result.totalMbClosed})`);
     expect(result.totalMbOpen <= 10, `open memory within 10 MB (${result.totalMbOpen})`);
