@@ -230,7 +230,51 @@ export default async function ({wait, shot}) {
             notch()._thumb.actor.opacity === 255 && notch()._card.coverActor.opacity === 255,
         `rapid toggling keeps <= 1 actor and settles to 0 fps (maxDelta=${maxDelta})`);
 
-        // 8. Disable mid-flight leaves zero temporary actors behind
+        // 8. Regression checks for stranded opacity & partial metadata updates
+        // Stream takeover while _pendingOpenFlight is still queued restores coverActor opacity
+        button.menu.close(false);
+        await wait(250);
+        button.menu.open();
+        expect(!!notch()._pendingOpenFlight && notch()._card.coverActor.opacity === 0,
+            'open queues pending open flight and hides card slot');
+        const protoCard = Object.getPrototypeOf(notch()._card);
+        const origDesc = Object.getOwnPropertyDescriptor(protoCard, 'isStream');
+        Object.defineProperty(notch()._card, 'isStream', {get: () => true, configurable: true});
+        notch()._sync();
+        delete notch()._card.isStream;
+        expect(notch()._card.coverActor.opacity === 255 && notch()._thumb.actor.opacity === 255,
+            `stream takeover during _pendingOpenFlight restores opacities (card=${notch()._card.coverActor.opacity}, thumb=${notch()._thumb.actor.opacity})`);
+        if (origDesc) { /* getter restored on prototype via delete */ }
+        if (button.menu.isOpen)
+            button.menu.close(false);
+        await wait(250);
+
+        // Unmapped card during _pendingOpenFlight recovers to full opacity via retries/guard
+        button.menu.open();
+        await wait(120);
+        notch()._card.actor.hide();
+        notch()._pendingOpenFlight = notch()._thumbRect();
+        notch()._card.coverActor.opacity = 0;
+        notch()._openFlightRetries = 0;
+        notch()._queueSync();
+        await wait(500);
+        notch()._card.actor.show();
+        await wait(250);
+        expect(notch()._card.coverActor.opacity === 255 && flightCount() === 0,
+            `unmapped card during _pendingOpenFlight recovers opacity (card=${notch()._card.coverActor.opacity}, flights=${flightCount()})`);
+
+        // Same-track Metadata with empty artUrl keeps loaded cover & texture visible
+        player.set('Metadata', song('two', 'Crimson Velvet', 'Velvet Studio', ''));
+        await wait(400);
+        expect(notch()._model.cover !== null && notch()._card.coverActor.opacity === 255 &&
+            notch()._card.coverTexture !== null,
+        `same-track empty artUrl preserves loaded cover (cover=${notch()._model.cover !== null}, opacity=${notch()._card.coverActor.opacity}, tex=${notch()._card.coverTexture !== null})`);
+        await shot('art-kept');
+        if (button.menu.isOpen)
+            button.menu.close(false);
+        await wait(250);
+
+        // 9. Disable mid-flight leaves zero temporary actors behind
         button.menu.open();
         await wait(100);
         expect(flight.active && flightCount() === 1 &&

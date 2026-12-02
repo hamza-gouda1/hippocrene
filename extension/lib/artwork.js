@@ -127,7 +127,7 @@ function _truncated(b, format) {
         return true;
     }
     if (format === 'jpeg')
-        return !tail(64).some((v, i, a) => v === 0xff && a[i + 1] === 0xd9);
+        return !tail(512).some((v, i, a) => v === 0xff && a[i + 1] === 0xd9);
     if (format === 'gif')
         return !tail(16).includes(0x3b);
     if (format === 'webp')
@@ -428,7 +428,9 @@ export class Artwork {
                     return;
                 let addr = null;
                 try {
-                    addr = conn?.get_remote_address?.()?.get_address?.() ?? null;
+                    const sock = typeof conn?.get_remote_address === 'function'
+                        ? conn : conn?.base_io_stream;
+                    addr = sock?.get_remote_address?.()?.get_address?.() ?? null;
                 } catch (_e) {
                     addr = null;
                 }

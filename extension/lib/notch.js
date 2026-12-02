@@ -19,6 +19,7 @@ import {Cover} from './cover.js';
 import {CoverFlight} from './coverFlight.js';
 import {Liquid} from './liquid.js';
 import {Envelope, clamp} from './motionLogic.js';
+import {fitNotchTitle} from './notchTitleLogic.js';
 import {detachable, installSafeEmitter} from './signals.js';
 
 const THUMB = 22;
@@ -70,6 +71,9 @@ class CardMenu extends PopupMenu.PopupMenu {
         // The button stays the source actor. The Shell uses it to switch menus
         // as the pointer moves, and the anchor would include the clock.
         this._boxPointer.setPosition(this._anchor, 0.5);
+        // Move focus into the menu so pressing Space toggles playback rather
+        // than hitting PanelMenu.Button / PopupMenu's Space-to-close handler.
+        this.actor?.grab_key_focus();
     }
 
     _emitMenuClosed() {
@@ -174,10 +178,13 @@ export class Notch {
         this._clock = 0;
         this._laterId = 0;
         this._ringStep = -1;
+        this._fullTitle = null;
         this._titleText = null;
         this._titleWidth = -1;
         this._barsMoving = false;
         this._pendingOpenFlight = null;
+        this._pendingFlightTimer = 0;
+        this._openFlightRetries = 0;
         this._lastCardCoverRect = null;
         this._detachables = [];
         this._onBeforeCloseFn = this._det('_onBeforeMenuClose');
@@ -215,8 +222,18 @@ export class Notch {
         this._onOpenChanged(isOpen);
     }
 
+    _onMenuCapturedEvent(_actor, event) {
+        if (!this._button?.menu?.isOpen || !this._card)
+            return Clutter.EVENT_PROPAGATE;
+        return this._card.handleKeyEvent(event);
+    }
+
     _onCardRipple(_card, x, y, power) {
         this._ripple(x, y, power);
+    }
+
+    _onCardActivated() {
+        this._button?.menu?.close(BoxPointer.PopupAnimation.NONE);
     }
 
     toggle() {
@@ -245,6 +262,8 @@ export class Notch {
         this._toggleFn = null;
         this._energyFn = null;
         this._pendingOpenFlight = null;
+        this._clearPendingFlightTimer();
+        this._openFlightRetries = 0;
         this._lastCardCoverRect = null;
         this._flight?.destroy();
         this._flight = null;
@@ -255,7 +274,8 @@ export class Notch {
         this._levels.stop();
         for (const object of [this._model, this._mixer, this._settings,
             this._anchor, this._themeContext, Main.layoutManager, this._button,
-            this._button.menu, this._ring, this._title, this._card, this._card.actor])
+            this._button.menu, this._button.menu.actor, this._ring, this._title,
+            this._card, this._card.actor])
             object?.disconnectObject(this);
         this._spotify?.setCardOpen(false);
         this._card.setShown(false);
@@ -285,6 +305,8 @@ export class Notch {
 
         this._ring = null;
         this._title = null;
+        this._fullTitle = null;
+        this._titleText = null;
         this._bars = null;
         this._model = null;
         this._mixer = null;
@@ -349,7 +371,13 @@ export class Notch {
         });
         this._title.clutter_text.single_line_mode = true;
         this._title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        this._title.connectObject('style-changed', () => this._queueSync(), this);
+        this._title.connectObject(
+            'style-changed', () => {
+                this._fitTitle();
+                this._queueSync();
+            },
+            'notify::mapped', () => this._fitTitle(),
+            this);
 
         const bars = new St.BoxLayout({
             style_class: 'hippocrene-bars',
@@ -372,7 +400,7 @@ export class Notch {
                 if (number === Clutter.BUTTON_MIDDLE)
                     this._model.togglePlay();
                 else
-                    this._model.raise();
+                    this._card?.activateApp();
             },
             'volume-scroll', (_b, change) => {
                 if (this._model.volume !== null)
@@ -418,14 +446,22 @@ export class Notch {
                     this._anchor.set_child_at_index(this._holder, 0);
             }, this);
         this._themeContext = St.ThemeContext.get_for_stage(global.stage);
-        this._themeContext.connectObject('notify::scale-factor',
-            () => this._queueSync(), this);
+        this._themeContext.connectObject('notify::scale-factor', () => {
+            this._fitTitle();
+            this._queueSync();
+        }, this);
         Main.layoutManager.connectObject('monitors-changed',
             () => this._queueSync(), this);
-        this._card.actor.connectObject('notify::allocation', () => this._queueSync(), this);
+        this._card.actor.connectObject(
+            'notify::allocation', () => this._queueSync(),
+            'notify::mapped', () => this._queueSync(),
+            this);
         this._card.connectObject(
+            'activated', this._det('_onCardActivated'),
             'resized', this._det('_queueSync'),
             'ripple', this._det('_onCardRipple'), this);
+        this._button.menu.actor.connectObject(
+            'captured-event', this._det('_onMenuCapturedEvent', Clutter.EVENT_PROPAGATE), this);
         this._toggleFn = this._det('toggle');
         Main.wm.addKeybinding('toggle-card', this._settings,
             Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
@@ -440,9 +476,8 @@ export class Notch {
         if (!shown && this._button.menu.isOpen)
             this._button.menu.close(BoxPointer.PopupAnimation.NONE);
         if (!shown || this._card?.isStream) {
-            this._pendingOpenFlight = null;
             this._lastCardCoverRect = null;
-            this._flight?.cancel();
+            this._abandonPendingOpenFlight();
         }
         this._button.visible = shown;
         this._holder.visible = shown;
@@ -494,15 +529,17 @@ export class Notch {
         this._liquid.setPalette(cover?.palette ?? null);
         this._flight?.updateCover(cover?.pixbuf ?? null,
             this._model.playing ? 1 : 0, this._coverTexture());
+        if (!this._flight?.active && !this._pendingOpenFlight)
+            this._onFlightEnd();
     }
 
     _setTitle(text) {
-        if (!this._button || text === this._titleText)
+        if (!this._button || text === this._fullTitle)
             return;
-        const first = this._titleText === null;
-        this._titleText = text;
+        const first = this._fullTitle === null;
+        this._fullTitle = text;
         this._button.accessible_name = text;
-        this._title.text = text;
+        this._fitTitle();
         if (!first && this._title.mapped) {
             this._title.set({opacity: 0, translation_y: 10 * this._model.direction});
             this._title.ease({
@@ -512,15 +549,34 @@ export class Notch {
                 mode: Clutter.AnimationMode.EASE_OUT_EXPO,
             });
         }
-        this._fitTitle();
     }
 
-    /** As wide as its text while closed, and the full title width while open. */
+    /** As wide as its fitted text while closed, and the full title width while open. */
     _fitTitle() {
         if (!this._button)
             return;
         const scale = this._themeContext?.scale_factor ?? 1;
         const limit = this._settings.get_int('title-width') * scale;
+        const full = this._fullTitle ?? '';
+        let shown = full;
+        if (full && this._title.get_stage()) {
+            const layout = this._title.clutter_text.create_pango_layout('');
+            shown = fitNotchTitle(full, limit, s => {
+                layout.set_text(s, -1);
+                return layout.get_pixel_size()[0];
+            });
+        }
+        if (shown !== this._titleText) {
+            this._titleText = shown;
+            this._title.text = shown;
+            const rtl = Pango.find_base_dir(shown, -1) === Pango.Direction.RTL;
+            this._title.text_direction = rtl
+                ? Clutter.TextDirection.RTL
+                : Clutter.TextDirection.LTR;
+            this._title.clutter_text.line_alignment = rtl
+                ? Pango.Alignment.RIGHT
+                : Pango.Alignment.LEFT;
+        }
         const [, natural] = this._title.clutter_text.get_preferred_width(-1);
         const width = this._button.menu.isOpen
             ? limit : Math.min(limit, Math.ceil(natural) + 1);
@@ -563,6 +619,32 @@ export class Notch {
             this._lastCardCoverRect = rect;
     }
 
+    _clearPendingFlightTimer() {
+        if (this._pendingFlightTimer) {
+            GLib.source_remove(this._pendingFlightTimer);
+            this._pendingFlightTimer = 0;
+        }
+    }
+
+    _abandonPendingOpenFlight() {
+        this._clearPendingFlightTimer();
+        this._pendingOpenFlight = null;
+        this._openFlightRetries = 0;
+        this._flight?.cancel();
+        this._onFlightEnd();
+    }
+
+    _retryPendingOpenFlight() {
+        if (!this._pendingOpenFlight)
+            return;
+        if (this._openFlightRetries < 8) {
+            this._openFlightRetries++;
+            this._queueSync();
+        } else {
+            this._abandonPendingOpenFlight();
+        }
+    }
+
     _onFlightEnd() {
         if (this._thumb?.actor)
             this._thumb.actor.opacity = 255;
@@ -571,10 +653,12 @@ export class Notch {
     }
 
     _onOpenChanged(isOpen) {
-        if (!isOpen)
+        if (!isOpen) {
             this._spotify?.setCardOpen(false);
-        else
+        } else {
             this._spotify?.setTrack(this._model.player, this._model.track);
+            this._model.retryArtwork?.();
+        }
         this._card.setShown(isOpen);
         if (isOpen)
             this._spotify?.setCardOpen(true);
@@ -590,6 +674,7 @@ export class Notch {
         const calm = this._settings.get_string('motion') === 'calm';
         const canFly = animated && !this._card.isStream && this._button?.visible;
         if (!isOpen) {
+            this._clearPendingFlightTimer();
             this._pendingOpenFlight = null;
             this._liquid.close();
             if (canFly && (this._flight?.active || this._lastCardCoverRect)) {
@@ -631,7 +716,16 @@ export class Notch {
                 flyOpen = true;
             }
         }
-        if (!flyOpen) {
+        if (flyOpen) {
+            this._clearPendingFlightTimer();
+            this._pendingFlightTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 300, () => {
+                this._pendingFlightTimer = 0;
+                if (!this._destroyed && this._pendingOpenFlight)
+                    this._abandonPendingOpenFlight();
+                return GLib.SOURCE_REMOVE;
+            });
+        } else {
+            this._clearPendingFlightTimer();
             this._pendingOpenFlight = null;
             this._flight?.cancel();
             this._onFlightEnd();
@@ -673,12 +767,16 @@ export class Notch {
     }
 
     _syncGeometry() {
-        if (!this._holder.mapped)
+        if (!this._holder.mapped) {
+            this._retryPendingOpenFlight();
             return;
+        }
         const [left, top] = this._holder.get_transformed_position();
         const notch = _measureRect(this._anchor, left, top);
-        if (!_validRect(notch))
+        if (!_validRect(notch)) {
+            this._retryPendingOpenFlight();
             return;
+        }
         // Themes without floating groups stretch the box over the whole bar.
         if (notch.height >= Main.panel.height - 1) {
             const inset = FULL_HEIGHT_INSET * this._themeContext.scale_factor;
@@ -701,6 +799,7 @@ export class Notch {
                         const from = this._pendingOpenFlight;
                         this._pendingOpenFlight = null;
                         this._openFlightRetries = 0;
+                        this._clearPendingFlightTimer();
                         const calm = this._settings.get_string('motion') === 'calm';
                         const started = this._flight.fly({
                             from,
@@ -713,21 +812,19 @@ export class Notch {
                         });
                         if (!started)
                             this._onFlightEnd();
+                    } else if (this._pendingOpenFlight) {
+                        this._retryPendingOpenFlight();
                     }
                 } else if (this._pendingOpenFlight) {
-                    if (this._openFlightRetries < 5) {
-                        this._openFlightRetries++;
-                        this._queueSync();
-                    } else {
-                        this._pendingOpenFlight = null;
-                        this._openFlightRetries = 0;
-                        this._flight?.cancel();
-                        this._onFlightEnd();
-                    }
+                    this._retryPendingOpenFlight();
                 }
+            } else {
+                this._retryPendingOpenFlight();
             }
             if (!hasAlloc)
                 this._queueSync();
+        } else {
+            this._retryPendingOpenFlight();
         }
     }
 

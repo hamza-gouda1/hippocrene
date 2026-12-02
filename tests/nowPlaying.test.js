@@ -735,4 +735,40 @@ test('partial mute across multiple streams unmutes cleanly on volume increase or
     model.destroy();
 });
 
+test('same-track empty artUrl preserves loaded cover while track change clears it', async () => {
+    const {model, player, artwork} = make();
+    artwork.loads[0].resolve(pix('one'));
+    await settle();
+    eq(model.cover?.pixbuf?.name, 'one');
+    player.update(p => {
+        p.track = {...p.track, artUrl: ''};
+    });
+    eq(model.cover?.pixbuf?.name, 'one', 'same track missing artUrl keeps loaded cover');
+    player.update(p => {
+        p.track = {...p.track, trackId: '/t/2', artUrl: ''};
+    });
+    eq(model.cover, null, 'track change with empty artUrl clears cover');
+    model.destroy();
+});
+
+test('retryArtwork retries a failed load only after cooldown', async () => {
+    const {model, player, artwork, clock} = make();
+    artwork.loads[0].resolve(null);
+    await settle();
+    eq(model.cover, null);
+    player.update(p => {
+        p.status = 'Paused';
+    });
+    eq(artwork.loads.length, 1, 'status update does not retry failed load');
+    model.retryArtwork();
+    eq(artwork.loads.length, 1, 'immediate retry within cooldown is skipped');
+    clock.t += 6 * S;
+    model.retryArtwork();
+    eq(artwork.loads.length, 2, 'retry after cooldown attempts reload');
+    artwork.loads[1].resolve(pix('recovered'));
+    await settle();
+    eq(model.cover?.pixbuf?.name, 'recovered');
+    model.destroy();
+});
+
 await run('nowPlaying');

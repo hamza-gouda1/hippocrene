@@ -54,6 +54,7 @@ export class CoverFlight {
         this._gain = 1;
         this._pixbuf = null;
         this._onEnd = null;
+        this._guardTimer = 0;
         this._destroyed = false;
 
         St.Settings.get().connectObject('notify::enable-animations', () => {
@@ -115,6 +116,10 @@ export class CoverFlight {
                 reactive: false,
                 can_focus: false,
             });
+            this._actor.connectObject('notify::mapped', () => {
+                if (this._active && !this._actor.mapped)
+                    this.cancel();
+            }, this);
             Main.layoutManager.uiGroup.add_child(this._actor);
         }
         if (!this._timeline) {
@@ -131,6 +136,13 @@ export class CoverFlight {
             this.cancel();
             return false;
         }
+        this._clearGuardTimer();
+        this._guardTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this._durationMs + 500, () => {
+            this._guardTimer = 0;
+            if (this._active)
+                this.cancel();
+            return GLib.SOURCE_REMOVE;
+        });
         this._pacer.reset();
         this._pacer.tick(nowUs);
         if (!this._timeline.is_playing())
@@ -273,7 +285,15 @@ export class CoverFlight {
         return true;
     }
 
+    _clearGuardTimer() {
+        if (this._guardTimer) {
+            GLib.source_remove(this._guardTimer);
+            this._guardTimer = 0;
+        }
+    }
+
     _clear(notify) {
+        this._clearGuardTimer();
         this._active = false;
         if (this._timeline) {
             if (this._timeline.is_playing())
@@ -290,6 +310,7 @@ export class CoverFlight {
         this._empty = null;
         this._lastEmptyRadius = -1;
         if (this._actor) {
+            this._actor.disconnectObject(this);
             this._actor.destroy();
             this._actor = null;
         }

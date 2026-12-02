@@ -4,6 +4,7 @@
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import GObject from 'gi://GObject';
 import Soup from 'gi://Soup?version=3.0';
 import System from 'system';
 
@@ -308,9 +309,52 @@ async function main() {
     check(await fallbackArt.load(fileUrl('polyglot.png'), 100) === null, 'polyglot rejected in fallback');
     write('bad-seg.jpg', new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x01, 0xff, 0xd9]));
     check(await art.load(fileUrl('bad-seg.jpg'), 100) === null, 'jpeg segment length < 2 rejected');
+    const rawJpg = encode(makePixbuf(120, 120), 'jpeg');
+    const paddedJpg = new Uint8Array(rawJpg.length + 128);
+    paddedJpg.set(rawJpg, 0);
+    write('padded.jpg', paddedJpg);
+    const paddedRes = await art.load(fileUrl('padded.jpg'), 100);
+    check(paddedRes !== null && paddedRes.pixbuf.get_width() === 100,
+        'valid jpeg with >64 bytes trailing padding after EOI loads');
     fallbackArt.destroy();
 
     // DNS rebinding / pre-request network-event aborts before HTTP send.
+    const FakeSock = GObject.registerClass(class FakeSock extends Gio.SimpleIOStream {
+        constructor(ip, port = 443) {
+            super({
+                input_stream: Gio.MemoryInputStream.new_from_bytes(new GLib.Bytes(new Uint8Array(0))),
+                output_stream: Gio.MemoryOutputStream.new_resizable(),
+            });
+            this._ip = ip;
+            this._port = port;
+        }
+
+        get_remote_address() {
+            return new Gio.InetSocketAddress({
+                address: Gio.InetAddress.new_from_string(this._ip),
+                port: this._port,
+            });
+        }
+    });
+    const FakeTls = GObject.registerClass({
+        Properties: {
+            'base-io-stream': GObject.ParamSpec.object(
+                'base-io-stream', 'base', 'base', GObject.ParamFlags.READABLE, Gio.IOStream),
+        },
+    }, class FakeTls extends Gio.SimpleIOStream {
+        constructor(base) {
+            super({
+                input_stream: Gio.MemoryInputStream.new_from_bytes(new GLib.Bytes(new Uint8Array(0))),
+                output_stream: Gio.MemoryOutputStream.new_resizable(),
+            });
+            this._base = base;
+        }
+
+        get base_io_stream() {
+            return this._base;
+        }
+    });
+
     let rebindRequests = 0;
     const rebindArt = new Artwork({
         resolver: {
@@ -323,12 +367,8 @@ async function main() {
         },
         session: {
             send_async(msg, _p, cancellable, cb) {
-                msg.emit('network-event', Gio.SocketClientEvent.CONNECTING, {
-                    get_remote_address: () => new Gio.InetSocketAddress({
-                        address: Gio.InetAddress.new_from_string('127.0.0.1'),
-                        port: 80,
-                    }),
-                });
+                msg.emit('network-event', Gio.SocketClientEvent.CONNECTING,
+                    new FakeSock('127.0.0.1', 80));
                 if (!cancellable.is_cancelled())
                     rebindRequests++;
                 cb(null, {});
@@ -341,6 +381,40 @@ async function main() {
     check(await rebindArt.load('https://rebind.example/art.png', 100) === null &&
         rebindRequests === 0, 'network-event aborts disallowed peer before HTTP send');
     rebindArt.destroy();
+
+    // Wrapped TLS connection exposes peer via base_io_stream on network-event.
+    const testTlsWrap = async (ip, expectAllowed) => {
+        let passed = false;
+        const wrapArt = new Artwork({
+            resolver: {
+                lookup_by_name_async(_host, _c, cb) {
+                    cb(null, {});
+                },
+                lookup_by_name_finish() {
+                    return [Gio.InetAddress.new_from_string('93.184.216.34')];
+                },
+            },
+            session: {
+                send_async(msg, _p, cancellable, cb) {
+                    msg.emit('network-event', Gio.SocketClientEvent.CONNECTED,
+                        new FakeTls(new FakeSock(ip)));
+                    passed = !cancellable.is_cancelled();
+                    cb(null, {});
+                },
+                send_finish() {
+                    return null;
+                },
+            },
+        });
+        wrapArt._ownSession = true;
+        await wrapArt.load('https://tls.example/art.png', 100);
+        wrapArt._ownSession = false;
+        wrapArt.destroy();
+        check(passed === expectAllowed,
+            `wrapped network-event CONNECTED (${ip}) allowed=${passed} (expected ${expectAllowed})`);
+    };
+    await testTlsWrap('93.184.216.34', true);
+    await testTlsWrap('127.0.0.1', false);
 
     // Unusual input
     for (const u of ['ftp://127.0.0.1/a.png', 'data:image/png;base64,AAAA', 'javascript:1', '',

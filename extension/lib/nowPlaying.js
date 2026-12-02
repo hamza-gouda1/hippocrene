@@ -12,6 +12,7 @@ import {
 const VOLUME_INTERVAL_MS = 33;
 // A track change this soon after previous() is shown as going backwards.
 const BACK_WINDOW_US = 3e6;
+const ART_RETRY_COOLDOWN_US = 5e6;
 const NO_TRACK = Object.freeze({
     trackId: '', title: '', artist: '', album: '', artUrl: '', url: '', lengthUs: 0,
 });
@@ -50,6 +51,8 @@ export class NowPlaying extends Emitter {
         this._posToken = 0;
         this._artToken = 0;
         this._artKey = null;
+        this._artFailedKey = null;
+        this._artFailedAt = -Infinity;
         this._cover = null;
         this._coverId = 0;
         this._direction = 1;
@@ -390,17 +393,34 @@ export class NowPlaying extends Emitter {
             this._sync(estimate, at);
             this.refreshPosition();
         }
-        this._updateArt(player, track);
+        this._updateArt(player, track, {trackChanged});
         this._queueChanged();
+    }
+
+    /** Retries a failed artwork load when the user reopens the card. */
+    retryArtwork() {
+        if (this._destroyed || !this._player || !this._artwork ||
+            this._cover !== null || !this._track.artUrl)
+            return;
+        if (this._artFailedKey === null || this._artFailedKey !== this._artKey)
+            return;
+        if (this._now() - this._artFailedAt < ART_RETRY_COOLDOWN_US)
+            return;
+        this._artKey = null;
+        this._artFailedKey = null;
+        this._updateArt(this._player, this._track, {trackChanged: true});
     }
 
     // The old cover stays until the new one arrives or fails, so the two can
     // melt into each other. Only a track with no artwork at all clears it early.
-    _updateArt(player, track) {
+    _updateArt(player, track, {trackChanged = false} = {}) {
         const key = player ? artKey(track.artUrl, this._coverSize) : null;
+        if (!trackChanged && key === null && player && this._cover !== null)
+            return;
         if (key === this._artKey)
             return;
         this._artKey = key;
+        this._artFailedKey = null;
         const token = ++this._artToken;
         if (key === null || !this._artwork) {
             this._setCover(null);
@@ -415,7 +435,14 @@ export class NowPlaying extends Emitter {
         load.catch(() => null).then(result => {
             if (this._destroyed || token !== this._artToken)
                 return;
-            this._setCover(result?.pixbuf ? result : null);
+            if (result?.pixbuf) {
+                this._artFailedKey = null;
+                this._setCover(result);
+            } else {
+                this._artFailedKey = key;
+                this._artFailedAt = this._now();
+                this._setCover(null);
+            }
         });
     }
 
@@ -464,6 +491,8 @@ export class NowPlaying extends Emitter {
         this._destroyed = true;
         this._posToken++;
         this._artToken++;
+        this._artKey = null;
+        this._artFailedKey = null;
         for (const [owner, id, fn] of this._ids) {
             fn?.detach();
             owner.disconnect(id);
