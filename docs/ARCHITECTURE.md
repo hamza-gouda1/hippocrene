@@ -1,0 +1,88 @@
+# Architecture
+
+Hippocrene is a GNOME Shell 46 extension with one optional native audio-level helper.
+
+| Part | Language | Runs in | Job |
+|---|---|---|---|
+| `extension/` | GJS, GLSL | `gnome-shell` / Preferences (GTK 4) | Interface, liquid shaders, media & volume controls, optional Spotify integration |
+| `helper/` | Rust | its own process, only while enabled | Turns speaker output (`@DEFAULT_MONITOR@`) into three 8-bit frequency levels |
+
+The Shell interface runs inside GNOME Shell's existing GJS runtime with zero added runtime engines. Sound analysis lives in a separate zero-crate Rust executable so blocking PipeWire/PulseAudio reads can never stall a frame or bring down GNOME Shell.
+
+## Rules
+
+1. **Never block the Shell.** File, network, D-Bus, keyring, and subprocess calls are async and take a `Gio.Cancellable` (using GLib-safe deferred cleanup when disconnecting inside cancellation callbacks). Nothing decodes untrusted full-size images on the main thread when `gdk-pixbuf-thumbnailer` is present.
+2. **Everything is undone in `disable()`.** Components are registered in `HippocreneExtension._parts` in dependency order and destroyed in reverse (`Notch` is last in `_parts` so it tears down first). Every signal, timer, timeline, actor, effect, cancellable, and subprocess has a single owner with an idempotent `destroy()`.
+3. **Nothing runs when nothing moves.** No polling loops. Open animations use `Clutter.Timeline` attached to mapped actors; closed animations use a 33 ms timer (~30 fps). Both stop immediately (0 fps) when still, paused, hidden, fullscreen, or when system animations are disabled.
+4. **Logic is pure where possible.** Modules ending in `Logic.js`, plus `palette.js`, import no GObject/GNOME libraries and run under plain `gjs -m`.
+5. **Outside data is untrusted.** MPRIS metadata, audio streams, artwork URIs, and HTTP responses are sanitized with safe defaults, never throw to callers, and never interpret track strings as Pango markup.
+6. **Text is text.** Titles in any script (including Arabic RTL) stay intact inside Pango layouts — strings are never split per character for visual effects.
+
+## Runtime & Module Map
+
+All modules live under `extension/lib/` unless noted otherwise. Event emitters use `extension/lib/signals.js` (`Emitter`, `detachable`, `installSafeEmitter`, avoiding GNOME Shell's closure-heavy `EventEmitter` so SpiderMonkey CacheIR inline caches do not retain destroyed actors across restarts), and Shell integrations accept dependencies via constructors for isolated testing.
+
+### Entry Point (`extension/extension.js`) & Visibility (`gnomeMedia.js`)
+
+- `HippocreneExtension` constructs components bottom-up (`GnomeMediaHider`, `MprisWatcher`, `Mixer`, `Sources`, `Artwork`, `Levels`, `NowPlaying`, `SpotifyHost`, `Notch`), keeps `Notch` at `_parts.at(-1)`, and tears them down in reverse in `disable()`.
+- `GnomeMediaHider` (`gnomeMedia.js`) implements opt-in *Hide GNOME's own media controls* (`hide-gnome-media`, default `false`). It checks that `Main.panel.statusArea.dateMenu._messageList._mediaSection` exposes expected properties before overriding `_shouldShow` cleanly on the instance (never mutating prototypes), preserves prior descriptors, restores the built-in notification player on toggle-off or `destroy()`, and automatically turns `hide-gnome-media` back off if GNOME Shell internals mismatch.
+- `SpotifyHost` (`extension/extension.js`) watches `spotify-connected` (default `false`). When signed out, **no Spotify UI or transport modules are loaded**. When `spotify-connected` becomes `true`, it dynamically imports `spotifyClient.js` and `heartIcon.js`, attaches the client to `Notch`, and tears everything down cleanly on sign-out or `disable()`.
+
+### Media Discovery, Mixer & Shared Model
+
+- `mprisLogic.js`, `mpris.js`: `parseMetadata(dict)` enforces safe string clamping (512 code points without splitting UTF-16 surrogate pairs) and sanitizes capability/position fields. `_safeUnpack(variant)` converts 64-bit integer D-Bus variants outside `Number.MAX_SAFE_INTEGER` via `BigInt` (`variant.print(false)`) so oversized `mpris:length` values produce zero GJS rounding warnings. `MprisWatcher` emits `player-added`/`player-removed` only after initial properties load, coalesces `changed`, and handles disappearing D-Bus owners cleanly.
+- `mixer.js`: Wraps `Gvc.MixerControl`. Exposes playback streams (`id`, `name`, `appId`, `iconName`, `volume`, `muted`) excluding event sounds, plus debounced `outputRunning` (1.5 s onset delay, immediate off, `restartOutputDelay()` when the last media player pauses so tail audio is not misattributed). Emits `changed` and `output-changed`.
+- `sourcesLogic.js`, `sources.js`: `mergeSources(players, streams, outputRunning)` matches MPRIS players to streams strictly by desktop entry, app ID, or exact case-insensitive name (leaving ambiguous streams separate). `pickActive` stabilizes selection cleanly; `Sources` keeps manual picks until the source vanishes or another media player starts playing.
+- `nowPlayingLogic.js`, `nowPlaying.js`: `PositionClock` extrapolates track time deterministically between async `getPosition()` refreshes. `NowPlaying` unifies the active entry, sanitized metadata (falling back to app name when title is empty), cover art + palette, `track` URI/ID metadata for Spotify matching, and async playback/volume actions (`playPause`, `next`, `previous`, `seekTo`, `seekBy`, `toggleShuffle`, `cycleLoop`, `setVolume`, `toggleMute`, `raise`). Late artwork loads from previous tracks are discarded.
+
+### Artwork Safety & Palette Extraction
+
+- `artworkLogic.js`, `artwork.js`: Pure policy in `artworkLogic.js` restricts web artwork to `http:`/`https:` (plus `file:` for local players), rejects embedded credentials and invalid ports, limits redirects to 3 hops, refuses `https -> http` downgrades, restricts `Content-Type` (`image/*`, `application/octet-stream`, or absent), and blocks non-public IPs across IPv4/IPv6 (loopback, RFC 1918, link-local / cloud metadata `169.254.0.0/16`, CGNAT `100.64.0.0/10`, ULA `fc00::/7`, multicast, documentation ranges, and IPv4-mapped/compatible/NAT64 encodings).
+- `Artwork` resolves hostnames upfront (supporting DI `resolver`), validates peer IP on `got-headers`, caps downloads at 8 MiB and 10 s, decodes full-size covers out-of-process in `gdk-pixbuf-thumbnailer` (using synchronous stream read on the small thumbnailed output to avoid `GTask` heap bloat, with an async 2-megapixel fallback if `gdk-pixbuf-thumbnailer` is unavailable), and caches at most two covers.
+- `palette.js`: Quantizes up to 1,024 opaque pixels in OKLCH to return `[primary, deep, accent]`, guaranteeing >= 4.5:1 contrast for `primary` against `#171a21`, preserving mid-tone lightness on `deep` so shaders retain colour saturation, and falling back to a calm neutral palette for grey covers or `DEFAULT_PALETTE`.
+
+### Direct-Stage GLSL Effects, Card, Cover & Joined Notch
+
+All animated surfaces except `EmptyMeltEffect` (used only for the fallback empty-cover placeholder via `Shell.GLSLEffect`) draw directly onto the Clutter stage via `Clutter.Effect`, shared `Cogl.Pipeline`s, and `Clutter.PipelineNode`, avoiding per-frame FBO allocations so Shell + GPU memory stays well under the 10 MB budget and text rendering remains crisp. Container rows inside the card use `FlatBox` / `FlatWidget` / `FlatButton` (`vfunc_has_overlaps() { return false; }`), and `CardMenu` installs `installSafeEmitter` on its prototype, hides `BoxPointer._border`, and strips foreign `popup-menu` / `popup-menu-content` classes so theme/blur extensions cannot duplicate capsules or shadows.
+
+- `motionLogic.js`: Exact analytical spring solvers (`[190, 250, 210, 150]`, damping `0.6`, 3x stiffer open), up to 4 shockwaves, `FramePacer`, audio envelope, pointer 3D cover tilt, sideways throw evaluation (`evaluateThrow`), `PLAY_POLYGONS` / `PAUSE_POLYGONS` morph interpolation, blur/skew text slide curves, and `interpolateFlightRect`.
+- `shaders.js`, `liquid.js`: Liquid shader with drip, burst/pour (`0.16 s` drop, `68 px` drop size with `22 px` gap below the notch, `1.1 s` pour), shockwaves, edge specular light, and `TEXT_LUMINANCE_CAP` contrast guard (>= 4.5:1). Closed buffer covers the notch only (~30 fps timer); open buffer expands once (~60 fps `Clutter.Timeline`); stops at 0 fps when settled or hidden.
+- `cover.js`, `coverFlight.js`: `ImageMeltEffect` draws direct-stage noise-front melts between cover textures (remaining opaque throughout) and desaturates when paused, releasing old textures on completion. `EmptyMeltEffect` handles the empty-cover placeholder. `CoverFlight` creates a single temporary `.hippocrene-cover-flight` actor owned exclusively by `Notch`, shares `Cover`'s `Cogl.Texture2D` (preserving it cleanly via `hold()` across close->open reversals instead of re-uploading per transition), and dynamically tracks notch <-> card geometry within `<= 1 px` across mid-flight reversals, track changes, notch width changes, Calm mode, and monitor updates.
+- `playIcon.js`, `radialVisual.js`, `seekBar.js`, `card.js`:
+  - `PlayIcon` (`26x26` Cairo drawing area) smoothly morphs between play triangle and pause bars; paired with lazy direct-stage `PlayRingEffect` pulse on state changes.
+  - `RadialVisual` draws an O(1) polar SDF ring around the app icon for sound-only streams using live levels when `live-levels` is running and gentle non-beat breathing otherwise (0 fps paused/hidden).
+  - `SeekBar` draws a calm, non-beat direct-stage shader wave (lazy `SeekBarEffect` realized while card is visible), emits `seek-requested` on drag end, and exposes accessible `Atk.Value` + formatted description (`"<elapsed> of <total>"`).
+  - `Card` binds controls dynamically to `model.can`, implements pointer/touch cover tilt & RTL-independent throw-to-skip, staggered blur+skew `TextSlide` (`Shell.BlurEffect` detached immediately after settling), collapsible multi-app mixer drawer, and optional lazy Spotify Like heart (`HeartIcon` + `Clutter.Timeline` sparks) and collapsed `"Up next"` scrollable queue drawer.
+- `notch.js`: Owns the joined panel button inside `Main.panel._centerBox`, the `Liquid` holder (kept first in `_centerBox`), `CardMenu` (a `PopupMenu` anchored to the player button while aligned to `_centerBox`), `BEFORE_REDRAW` geometry synchronization (tracking open drawer relayout cleanly), global shortcut registration, `CoverFlight`, and `animations-enabled` handling.
+
+### Sound Helper Reader (`levelsLogic.js`, `levels.js`) & Rust Helper (`helper/`)
+
+- `helper/` (`src/main.rs`, `src/bands.rs`, `src/pulse.rs`) has **zero third-party crates**; all `unsafe` FFI (`libpulse-simple`, `prctl(PR_SET_PDEATHSIG)`) resides inside `pulse.rs` with documented safety invariants. Connects strictly to `@DEFAULT_MONITOR@`, writes 3-byte frames (`bass`, `mid`, `treble`) at 10–60 Hz (default 30 Hz) to stdout, and exits cleanly (`0` pipe closed, `2` usage, `3` connection failure, `4` audio stream lost).
+- `Levels` spawns the helper asynchronously only when `start()` is requested, drops descriptors immediately on cancel/close, restarts with 1/2/4 s backoff before stopping, resets values to zero on stop, and ignores `restart()` when sound reactivity is disabled.
+
+### Settings (`extension/prefs.js`, `prefsLogic.js`) & Optional Spotify (`spotify*.js`, `heartIcon.js`)
+
+- `prefsLogic.js`, `prefs.js`: Pure keybinding parsing/conflict lookup across GNOME keybinding schemas + GTK 4 / Libadwaita preferences UI.
+- **Process boundary for Spotify:**
+  - **Preferences (`prefs.js` -> `SpotifyAuth`, `SpotifySecretStore`):** Owns interactive PKCE (`S256`) sign-in, launches the system browser only on button press, runs the single-shot `http://127.0.0.1:<port>/callback` HTTP listener (`state` verification, 8 KiB / timeout caps, static `default-src 'none'` page), stores tokens via async `libsecret`, and performs explicit sign-out (`logout()` clears keyring entries and bumps/resets GSettings).
+  - **GNOME Shell (`SpotifyHost` -> `SpotifyClient` -> `Card`):** Loaded dynamically only when `spotify-connected` is `true`. Uses async `libsecret` reads/refreshes (single-flight lock + token rotation) and calls Spotify Web API (`GET/PUT/DELETE /v1/me/library*`, `GET /v1/me/player/queue`) only when the card opens or tracks change while open (no polling, respects `Retry-After` on HTTP `429` via `msg.status_code`, cancels in-flight requests on close/track change, enforces `https://accounts.spotify.com` and `https://api.spotify.com` with `Soup.MessageFlags.NO_REDIRECT` and 256 KiB cap).
+  - **Cross-process IPC:** Strictly non-secret GSettings keys (`spotify-client-id`, `spotify-connected`, `spotify-auth-rev`). Tokens never traverse D-Bus, GSettings, environment variables, files, or logs.
+
+## Packaging & Release Scripts
+
+- `install.sh` / `uninstall.sh`: User-local atomic install/uninstall with requirement checks, `--no-helper` support, signal/rollback cleanup, optional `--remove-settings`, and no live `gnome-extensions` calls.
+- `tools/package.sh`: Builds deterministic, strictly allowlisted `.shell-extension.zip` archives (plus `SHA256SUMS`) and rejects hidden/extra files or native binaries via `--verify`.
+- `tools/check-repo.sh`: Verifies public file allowlist, absence of secrets/home paths/artifacts, SPDX headers, ShellCheck, JS/Python syntax, strict schema compilation, and gettext catalogs.
+
+## Budgets
+
+These are release limits (measured results and methodology live in [docs/PERFORMANCE.md](docs/PERFORMANCE.md)):
+
+| What | Limit |
+|---|---|
+| Helper memory (PSS) | `5 MB` |
+| Added to GNOME Shell, including graphics buffers | `10 MB` |
+| Animation rate, card open / closed | `60 / 30 fps` |
+| Frame callbacks when still | `0` |
+| Text contrast, including during a shockwave | `4.5:1` |
+| Growth after 1,000 track changes and 1,000 openings | None after warm-up |
