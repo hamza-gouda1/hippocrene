@@ -27,14 +27,14 @@ Approximately `~5.4 MB` of Shell PSS comes from Mesa's one-time GLSL compiler in
 
 ### Full-feature `player` scene runs (`tools/qa/run.sh player`)
 
-Both full-feature configurations (with optional Spotify host and packaging scripts) remain under the `10.0 MB` Shell + GPU ceiling:
+Graphics memory fell in every run, and a fall is not counted as a saving. **With the card open, Shell PSS alone reached 9.5–10.9 MB, over the `10.0 MB` limit**, so that budget is not yet met. With the card closed, it is met. Totals below subtract the graphics drop and are kept only as raw data:
 
 | Configuration | `mbEnabled` | Closed Total (`PSS + GPU`) | Open Total (`PSS + GPU`) | FPS (Closed / Open / Paused) | Control & Extension Restart Slopes |
 |---|---|---|---|---|---|
 | With optional Spotify host | `0.9 MB` | **7.2 MB** (`8.3` − `1.1`) | **8.0 MB** (`10.3` − `2.3`) | `29.6` / `59.6` / `0` | Ctrl `0.015`, Ext `[-0.01, 0.001]` |
 | Full release tree | `0.2 MB` | **7.3 MB** (`8.2` − `0.9`) | **7.5 MB** (`9.5` − `2.0`) | `29.6` / `60` / `0` | Ctrl `0.01`, Ext `[0.049, -0.028]` |
 
-*Note on negative GPU deltas:* Mutter frees initial startup/overview buffers as frames advance; `drm-total-*` reflects net client buffer difference vs settled start, and total (`PSS + GPU`) compares both raw (`<= 10.0 MB` asserted automatically inside `player.js`) and alternating control baselines above.
+*Note on negative GPU deltas:* Mutter frees initial startup/overview buffers as frames advance; `drm-total-*` reflects net client buffer difference vs settled start, so subtracting it would hide the extension's own cost. `player.js` therefore counts any graphics drop as zero before checking the `<= 10.0 MB` limit.
 
 ## Restart leak & 1,000-cycle soak tests
 

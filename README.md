@@ -107,8 +107,8 @@ Measured in an isolated headless GNOME Shell 46.0 (Mutter 46.2) session on Intel
 
 | Metric | Budget / Target | Latest Full-Feature Run (`player` / `restarts` / `soak`) |
 |---|---|---|
-| Added Shell + GPU memory (card closed) | `<= 10.0 MB` | **7.3 MB** (`8.2` PSS − `0.9` GPU; `6.8 MB` prior run) |
-| Added Shell + GPU memory (card open) | `<= 10.0 MB` | **7.5 MB** (`9.5` PSS − `2.0` GPU; `6.8 MB` prior run) |
+| Added Shell memory, PSS (card closed) | `<= 10.0 MB` with graphics | **7.3–9.4 MB**; graphics memory did not grow |
+| Added Shell memory, PSS (card open) | `<= 10.0 MB` with graphics | **9.5–10.9 MB**: over the limit; graphics memory did not grow |
 | Drawing rate (closed / open / paused) | `30` / `60` / `0 fps` | **29.6 fps** / **60 fps** / **0 fps** |
 | 200-cycle disable/enable net slope | `<= 0.01 MB/cycle` | **`+0.00352 MB/cycle` PSS** (`-0.0096` vs control), **`-0.00005 MB/cycle` GPU**, `0` leaked objects |
 | 1,000-track / 1,000-open Shell soak | Stable after warm-up | **`+0.56 MB`** (`0` delta FDs) / **`+4.01 MB`** (`-2` delta FDs) |
