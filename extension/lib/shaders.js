@@ -38,6 +38,7 @@ const APPLY_WAVES = Array.from({length: WAVE_COUNT}, (_, i) =>
 
 export const DECLARATIONS = `
 uniform float u_size_x, u_size_y;
+uniform float u_reach;
 uniform float u_time;
 uniform float u_motion;
 uniform float u_gain;
@@ -126,7 +127,7 @@ float ring = 0.0;
 ${APPLY_WAVES}
 
 float d = liquid(p) - ring * 8.0;
-if (d > 90.0) {
+if (d > u_reach) {
     cogl_color_out = vec4(0.0);
 } else {
     vec2 e = vec2(1.5, 0.0);
@@ -146,8 +147,13 @@ if (d > 90.0) {
                  smoothstep(-2.0, -${TEXT_INSET.toFixed(1)}, d));
 
     float cover = smoothstep(0.8, -0.8, d);
-    float glow = exp(-max(d, 0.0) / 20.0) * (0.1 + 0.32 * u_energy_x) * u_gain;
-    float shade = exp(-max(liquid(p - vec2(0.0, 14.0)), 0.0) / 22.0) * 0.42;
+    // Both reach exactly zero at u_reach, inside the buffer, so the aura
+    // follows the liquid's shape instead of stopping at a rectangle.
+    float glow = exp(-max(d, 0.0) / 20.0) * (0.1 + 0.32 * u_energy_x) * u_gain *
+        (1.0 - smoothstep(u_reach * 0.45, u_reach, d));
+    float lift = liquid(p - vec2(0.0, 14.0));
+    float shade = exp(-max(lift, 0.0) / 22.0) * 0.42 *
+        (1.0 - smoothstep(u_reach * 0.45, u_reach, lift));
     // Fade out before the buffer ends, or the glow would stop at a hard line.
     vec2 rim = min(p, u_size - p);
     float inside = smoothstep(0.0, 10.0, min(rim.x, rim.y + 10.0 * step(p.y, u_size.y * 0.5)));

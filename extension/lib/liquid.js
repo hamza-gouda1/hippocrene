@@ -26,14 +26,14 @@ const DROP_GAP = 22;
 const SEED_SIZE = 20;
 const TIME_LIMIT = 900;
 // Room around the liquid for its glow, shadow and spring overshoot.
-const MARGIN_CLOSED = 28;
+const MARGIN_CLOSED = 56;
 const MARGIN_OPEN = 72;
 
 const WAVE_UNIFORM_NAMES = Array.from({length: WAVE_COUNT}, (_, i) =>
     [`u_w${i}x`, `u_w${i}y`, `u_w${i}z`, `u_w${i}w`]).flat();
 
 const UNIFORM_NAMES = [
-    'u_size_x', 'u_size_y', 'u_time', 'u_motion', 'u_gain', 'u_opacity',
+    'u_size_x', 'u_size_y', 'u_reach', 'u_time', 'u_motion', 'u_gain', 'u_opacity',
     'u_energy_x', 'u_energy_y', 'u_energy_z',
     'u_primary_r', 'u_primary_g', 'u_primary_b',
     'u_deep_r', 'u_deep_g', 'u_deep_b',
@@ -338,6 +338,8 @@ export class Liquid {
         this._origin = {x: x1, y: y1};
         this._pieces.size[0] = x2 - x1;
         this._pieces.size[1] = y2 - y1;
+        // The glow must be gone before the buffer ends, or its edge shows as a box.
+        this._pieces.reach = margin - 6;
         this.actor.set_position(x1, y1);
         this.actor.set_size(x2 - x1, y2 - y1);
     }
@@ -497,6 +499,7 @@ export class Liquid {
         if (!fx)
             return;
         fx.setScalar('u_size_x', size[0]);
+        fx.setScalar('u_reach', this._pieces.reach ?? MARGIN_CLOSED - 6);
         fx.setScalar('u_size_y', size[1]);
         fx.setScalar('u_time', foldTime(this._time, TIME_LIMIT));
         fx.setScalar('u_motion', this._motion);
