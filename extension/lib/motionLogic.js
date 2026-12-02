@@ -1,0 +1,350 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hamza Gouda
+//
+// Pure motion maths for the liquid. Nothing here allocates once constructed,
+// because all of it runs on every frame.
+
+export const WAVE_COUNT = 4;
+const WAVE_LIFE = 2.5;
+const MAX_STEP = 0.1;
+
+export const COVER_CLICK_SLOP = 8;
+export const COVER_THROW_DISTANCE = 48;
+export const COVER_THROW_MIN_FLICK_DISTANCE = 20;
+export const COVER_THROW_VELOCITY = 450;
+
+export const TEXT_SLIDE_DURATION_MS = 680;
+export const TEXT_SLIDE_DELAY_BASE_MS = 60;
+export const TEXT_SLIDE_STAGGER_MS = 70;
+
+export const PLAY_POLYGONS = [
+    [[8, 5], [13.6, 8.6], [13.6, 15.4], [8, 19]],
+    [[13.4, 8.5], [19, 12], [19, 12], [13.4, 15.5]],
+];
+export const PAUSE_POLYGONS = [
+    [[7, 5.5], [10.6, 5.5], [10.6, 18.5], [7, 18.5]],
+    [[13.4, 5.5], [17, 5.5], [17, 18.5], [13.4, 18.5]],
+];
+
+export function clamp(x, lo, hi) {
+    return Math.min(hi, Math.max(lo, x));
+}
+
+const EXPO_NORM = 1 - Math.pow(2, -10);
+
+/** Normalized exponential ease-out: `easeOutExpo(0) === 0` and `easeOutExpo(1) === 1`. */
+export function easeOutExpo(t) {
+    if (!Number.isFinite(t) || t <= 0)
+        return 0;
+    if (t >= 1)
+        return 1;
+    return (1 - Math.pow(2, -10 * t)) / EXPO_NORM;
+}
+
+/** Staggered track-change slide, skew, opacity and blur curve for card info items. */
+export function trackTextSlide(elapsedMs, index = 0, direction = 1, calm = false, scale = 1) {
+    const idx = Number.isFinite(index) ? Math.max(0, index) : 0;
+    const delay = TEXT_SLIDE_DELAY_BASE_MS + TEXT_SLIDE_STAGGER_MS * idx;
+    const localT = Number.isFinite(elapsedMs)
+        ? clamp((elapsedMs - delay) / TEXT_SLIDE_DURATION_MS, 0, 1)
+        : 1;
+    const e = easeOutExpo(localT);
+    const rem = 1 - e;
+    const dir = direction < 0 ? -1 : 1;
+    const factor = calm ? 0.45 : 1;
+    const s = Number.isFinite(scale) && scale > 0 ? scale : 1;
+    return {
+        opacity: Math.round(255 * e),
+        tx: dir * 34 * s * factor * rem,
+        skewDeg: dir * -10 * factor * rem,
+        blurRadius: 10 * s * factor * rem,
+        done: localT >= 1,
+    };
+}
+
+function _finiteOrZero(v) {
+    return Number.isFinite(v) ? v : 0;
+}
+
+/** Smoothly interpolates `{x, y, width, height, radius}` towards a live `to` rect. */
+export function interpolateFlightRect(from, to, progress) {
+    const t = easeOutExpo(clamp(progress, 0, 1));
+    const lerp = (a, b) => {
+        const fa = _finiteOrZero(a);
+        const fb = _finiteOrZero(b);
+        return fa + (fb - fa) * t;
+    };
+    return {
+        x: lerp(from?.x, to?.x),
+        y: lerp(from?.y, to?.y),
+        width: Math.max(1, lerp(from?.width, to?.width)),
+        height: Math.max(1, lerp(from?.height, to?.height)),
+        radius: Math.max(0, lerp(from?.radius, to?.radius)),
+    };
+}
+
+/** Pointer-driven 3D cover tilt around centre (`nx`, `ny` in -0.5..0.5). */
+export function coverTilt(nx, ny, calm = false) {
+    if (!Number.isFinite(nx) || !Number.isFinite(ny))
+        return {rotX: 0, rotY: 0, scale: 1};
+    const cx = clamp(nx, -0.5, 0.5);
+    const cy = clamp(ny, -0.5, 0.5);
+    const factor = calm ? 0.35 : 1;
+    return {
+        rotX: cy * -22 * factor,
+        rotY: cx * 22 * factor,
+        scale: 1 + 0.04 * factor,
+    };
+}
+
+/**
+ * Evaluates a sideways throw on the cover: returns 1 for next (throw left),
+ * -1 for previous (throw right), or 0 when cancelled/below threshold/disallowed.
+ */
+export function evaluateThrow({
+    dx, velocity = 0, scale = 1, canNext = false, canPrevious = false,
+} = {}) {
+    if (!Number.isFinite(dx) || !Number.isFinite(velocity))
+        return 0;
+    const s = Number.isFinite(scale) && scale > 0 ? scale : 1;
+    const dist = Math.abs(dx);
+    const vel = Math.abs(velocity);
+    const aligned = velocity === 0 || (dx < 0 ? velocity < 0 : velocity > 0);
+    const triggered = dist >= COVER_THROW_DISTANCE * s ||
+        (aligned && dist >= COVER_THROW_MIN_FLICK_DISTANCE * s &&
+            vel >= COVER_THROW_VELOCITY * s);
+    if (!triggered)
+        return 0;
+    const dir = dx < 0 ? 1 : -1;
+    if (dir > 0 && !canNext)
+        return 0;
+    if (dir < 0 && !canPrevious)
+        return 0;
+    return dir;
+}
+
+/** Interpolates the 2 quad polygons between play (0) and pause (1). */
+export function lerpPlayPolygons(morph) {
+    const t = Number.isFinite(morph) ? clamp(morph, 0, 1) : 0;
+    const out = [];
+    for (let i = 0; i < 2; i++) {
+        const a = PLAY_POLYGONS[i];
+        const b = PAUSE_POLYGONS[i];
+        const poly = [];
+        for (let j = 0; j < 4; j++)
+            poly.push([a[j][0] + (b[j][0] - a[j][0]) * t, a[j][1] + (b[j][1] - a[j][1]) * t]);
+        out.push(poly);
+    }
+    return out;
+}
+
+/**
+ * Folds an ever-growing clock into 0..limit by running back and forth. 32-bit
+ * shader floats stay precise, and the flow never jumps as it would on a reset.
+ */
+export function foldTime(clock, limit) {
+    if (!Number.isFinite(clock) || !Number.isFinite(limit) || !(limit > 0))
+        return 0;
+    const period = 2 * limit;
+    const phase = ((clock % period) + period) % period;
+    return phase <= limit ? phase : period - phase;
+}
+
+/** Frame-rate independent easing: the share of a gap to close in `dt` seconds. */
+export function approach(rate, dt) {
+    if (!Number.isFinite(rate) || !Number.isFinite(dt) || !(rate > 0) || !(dt > 0))
+        return 0;
+    return 1 - Math.exp(-rate * dt);
+}
+
+/**
+ * A rectangle [x, y, width, height] on four damped springs.
+ *
+ * Each step uses the exact solution for a spring with a fixed target. One long
+ * step therefore lands where many short ones would, so motion is the same at
+ * every refresh rate and a dropped frame cannot make it unstable.
+ */
+export class SpringRect {
+    constructor() {
+        this.pos = new Float64Array(4);
+        this.vel = new Float64Array(4);
+        this.target = new Float64Array(4);
+    }
+
+    aim(x, y, width, height) {
+        this.target[0] = x;
+        this.target[1] = y;
+        this.target[2] = width;
+        this.target[3] = height;
+    }
+
+    snap() {
+        this.pos.set(this.target);
+        this.vel.fill(0);
+    }
+
+    /**
+     * @param {number} dt seconds
+     * @param {ArrayLike<number>} stiffness one value per component
+     * @param {number} damping ratio, below 1
+     */
+    step(dt, stiffness, damping) {
+        if (!(dt > 0))
+            return;
+        const zeta = clamp(damping, 0.05, 0.99);
+        for (let i = 0; i < 4; i++) {
+            const omega = Math.sqrt(stiffness[i]);
+            const decay = zeta * omega;
+            const ringing = omega * Math.sqrt(1 - zeta * zeta);
+            const offset = this.pos[i] - this.target[i];
+            const b = (this.vel[i] + decay * offset) / ringing;
+            const fade = Math.exp(-decay * dt);
+            const c = Math.cos(ringing * dt);
+            const s = Math.sin(ringing * dt);
+            this.pos[i] = this.target[i] + fade * (offset * c + b * s);
+            this.vel[i] = fade * ((b * ringing - decay * offset) * c -
+                (offset * ringing + decay * b) * s);
+        }
+    }
+
+    get speed() {
+        return Math.abs(this.vel[0]) + Math.abs(this.vel[1]) +
+            Math.abs(this.vel[2]) + Math.abs(this.vel[3]);
+    }
+
+    get settled() {
+        for (let i = 0; i < 4; i++) {
+            if (Math.abs(this.pos[i] - this.target[i]) > 0.1 || Math.abs(this.vel[i]) > 1)
+                return false;
+        }
+        return true;
+    }
+}
+
+/** Shockwaves packed as [x, y, age, power] for a vec4 uniform array. */
+export class Waves {
+    constructor() {
+        this.data = new Float32Array(WAVE_COUNT * 4);
+        this._next = 0;
+        this.clear();
+    }
+
+    add(x, y, power) {
+        if (!Number.isFinite(x) || !Number.isFinite(y) ||
+            !Number.isFinite(power) || !(power > 0))
+            return;
+        const at = this._next * 4;
+        this._next = (this._next + 1) % WAVE_COUNT;
+        this.data[at] = x;
+        this.data[at + 1] = y;
+        this.data[at + 2] = 0;
+        this.data[at + 3] = clamp(power, 0, 1);
+    }
+
+    step(dt) {
+        if (!Number.isFinite(dt) || !(dt > 0))
+            return;
+        for (let at = 0; at < this.data.length; at += 4) {
+            if (this.data[at + 3] === 0)
+                continue;
+            this.data[at + 2] += dt;
+            if (this.data[at + 2] >= WAVE_LIFE)
+                this.data[at + 3] = 0;
+        }
+    }
+
+    get active() {
+        for (let at = 3; at < this.data.length; at += 4) {
+            if (this.data[at] > 0)
+                return true;
+        }
+        return false;
+    }
+
+    clear() {
+        this.data.fill(0);
+    }
+}
+
+/**
+ * Limits work to `fps` on any display. The schedule advances by whole
+ * intervals, so rounding does not slowly lower the average rate.
+ */
+export class FramePacer {
+    constructor(fps) {
+        this.setRate(fps);
+        this.reset();
+    }
+
+    setRate(fps) {
+        const rate = Number.isFinite(fps) && fps > 0 ? fps : 60;
+        this._interval = 1e6 / rate;
+    }
+
+    reset() {
+        this._last = null;
+        this._due = null;
+    }
+
+    /** Seconds since the last accepted frame, or 0 when this one is too early. */
+    tick(nowUs) {
+        if (!Number.isFinite(nowUs))
+            return 0;
+        if (this._last === null) {
+            this._last = nowUs;
+            this._due = nowUs + this._interval;
+            return 1 / 60;
+        }
+        // Vblank times jitter slightly. Without some slack, a 60 Hz display
+        // would randomly drop to 30 fps.
+        if (nowUs < this._due - this._interval * 0.1)
+            return 0;
+        const dt = (nowUs - this._last) / 1e6;
+        this._last = nowUs;
+        this._due += this._interval;
+        if (this._due < nowUs)
+            this._due = nowUs + this._interval;
+        return clamp(dt, 0, MAX_STEP);
+    }
+}
+
+/**
+ * Turns raw levels into movement. Mastered music sits in a narrow band near the
+ * top of the meter, so each band is stretched between its own recent quiet and
+ * loud levels. Rises are quick and falls are slow, as on a hardware meter.
+ */
+export class Envelope {
+    constructor() {
+        this.values = new Float32Array(3);
+        this._low = new Float32Array(3);
+        this._high = new Float32Array(3);
+        this.reset();
+    }
+
+    reset() {
+        this.values.fill(0);
+        this._low.fill(1);
+        this._high.fill(0);
+    }
+
+    step(levels, dt) {
+        if (!Number.isFinite(dt) || !(dt > 0))
+            return this.values;
+        for (let i = 0; i < 3; i++) {
+            const raw = levels?.[i];
+            const level = clamp(Number.isFinite(raw) ? raw : 0, 0, 1);
+            this._low[i] += (level - this._low[i]) *
+                approach(level < this._low[i] ? 8 : 0.35, dt);
+            this._high[i] += (level - this._high[i]) *
+                approach(level > this._high[i] ? 12 : 0.35, dt);
+            const range = Math.max(0.12, this._high[i] - this._low[i]);
+            const audible = clamp(level / 0.1, 0, 1);
+            const goal = clamp((level - this._low[i]) / range, 0, 1) * audible;
+            this.values[i] += (goal - this.values[i]) *
+                approach(goal > this.values[i] ? 38 : 7, dt);
+            if (goal === 0 && this.values[i] < 1e-3)
+                this.values[i] = 0;
+        }
+        return this.values;
+    }
+}

@@ -1,0 +1,289 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Hamza Gouda
+
+import {
+    SpringRect, Waves, FramePacer, Envelope, approach, coverTilt, easeOutExpo,
+    evaluateThrow, foldTime, interpolateFlightRect, lerpPlayPolygons,
+    PAUSE_POLYGONS, PLAY_POLYGONS, TEXT_SLIDE_DELAY_BASE_MS,
+    TEXT_SLIDE_DURATION_MS, TEXT_SLIDE_STAGGER_MS, trackTextSlide, WAVE_COUNT,
+} from '../extension/lib/motionLogic.js';
+import {check, finish} from './support/check.js';
+
+const STIFF = [190, 250, 210, 150];
+const near = (a, b, eps) => Math.abs(a - b) <= eps;
+
+function travel(steps, seconds, damping = 0.6) {
+    const s = new SpringRect();
+    s.snap();
+    s.aim(100, 200, 440, 400);
+    for (let i = 0; i < steps; i++)
+        s.step(seconds / steps, STIFF, damping);
+    return s;
+}
+
+{   // the same motion at every refresh rate, and after one dropped frame
+    const reference = travel(2400, 0.25);
+    for (const steps of [1, 12, 15, 36]) {
+        const s = travel(steps, 0.25);
+        for (let i = 0; i < 4; i++) {
+            check(near(s.pos[i], reference.pos[i], 1e-6), `position ${i} in ${steps} steps`);
+            check(near(s.vel[i], reference.vel[i], 1e-4), `velocity ${i} in ${steps} steps`);
+        }
+    }
+}
+
+{   // velocity is the derivative of position
+    const a = travel(1, 0.1);
+    const b = travel(1, 0.1 + 1e-6);
+    for (let i = 0; i < 4; i++)
+        check(near((b.pos[i] - a.pos[i]) / 1e-6, a.vel[i], 0.5), `derivative ${i}`);
+}
+
+{   // overshoots, settles exactly where asked, and survives awkward input
+    const s = new SpringRect();
+    s.snap();
+    s.aim(0, 0, 440, 0);
+    let peak = 0;
+    for (let i = 0; i < 240; i++) {
+        s.step(1 / 60, STIFF, 0.6);
+        peak = Math.max(peak, s.pos[2]);
+    }
+    check(peak > 450 && peak < 520, `overshoots a little (${peak.toFixed(1)})`);
+    check(s.settled && near(s.pos[2], 440, 0.1), 'settles on its target');
+    const before = s.pos[2];
+    for (const dt of [0, -1, NaN])
+        s.step(dt, STIFF, 0.6);
+    check(s.pos[2] === before, 'ignores empty, negative and NaN time');
+    s.aim(0, 0, 100, 0);
+    s.step(60, STIFF, 1.5);
+    check(near(s.pos[2], 100, 1e-6), 'stays stable over a minute in one step');
+}
+
+{   // shockwaves, reset, and invalid inputs
+    const w = new Waves();
+    check(!w.active && w.data.length === WAVE_COUNT * 4, 'starts still');
+    for (let i = 0; i <= WAVE_COUNT; i++)
+        w.add(i, i, 5);
+    check(w.data[0] === WAVE_COUNT && w.data[3] === 1, 'replaces the oldest and limits power');
+    w.add(10, 10, NaN);
+    w.add(10, 10, 0);
+    w.add(10, 10, -1);
+    check(w.data[0] === WAVE_COUNT, 'ignores NaN, zero and negative shockwaves');
+    w.step(NaN);
+    w.step(-1);
+    w.step(0);
+    check(Number.isFinite(w.data[2]) && w.data[2] === 0, 'invalid wave dt does not corrupt age');
+    w.step(1);
+    check(w.active && w.data[2] === 1, 'ages');
+    w.step(2);
+    check(!w.active, 'ends');
+    w.add(1, 2, 0.5);
+    w.clear();
+    check(!w.active, 'clear stops all waves');
+}
+
+function paced(hz, fps, seconds, jitterUs = 0) {
+    const pacer = new FramePacer(fps);
+    let frames = 0;
+    let total = 0;
+    for (let i = 0; i < hz * seconds; i++) {
+        const jitter = jitterUs * (i % 2 ? 1 : -1);
+        const dt = pacer.tick(1e6 + i * 1e6 / hz + jitter);
+        frames += dt > 0 ? 1 : 0;
+        total += dt;
+    }
+    return {rate: frames / seconds, total};
+}
+
+{   // the cap holds on common displays, without halving a 60 Hz one
+    for (const [hz, fps] of [[60, 60], [120, 60], [144, 60], [165, 60], [240, 60], [60, 30], [144, 30]]) {
+        const {rate, total} = paced(hz, fps, 10, 400);
+        check(near(rate, fps, 1), `${hz} Hz capped at ${fps}: ${rate}`);
+        check(near(total, 10, 0.1), `${hz} Hz keeps real time: ${total.toFixed(3)}`);
+    }
+    check(near(paced(48, 60, 10).rate, 48, 0.2), 'a slower display uses every frame');
+    const pacer = new FramePacer(60);
+    pacer.tick(0);
+    const s = new SpringRect();
+    check(s.speed === 0 && s.settled, 'initial spring speed is zero and settled');
+    s.aim(10, 0, 100, 0);
+    check(!s.settled, 'unsettled after aim');
+    s.step(0.05, STIFF, 0.6);
+    check(s.speed > 0 && !s.settled, 'moving spring reports positive speed');
+}
+
+{   // FramePacer handles dynamic rate, reset, NaN and invalid rate
+    const p = new FramePacer(60);
+    check(p.tick(NaN) === 0, 'ignores NaN timestamp');
+    check(near(p.tick(0), 1 / 60, 1e-9), 'first valid tick returns 1/60');
+    p.setRate(30);
+    check(p.tick(20_000) > 0, 'first frame after initial 60 fps interval lands at 20ms and sets 30 fps interval');
+    check(p.tick(40_000) === 0, 'rate change to 30 fps blocks 40ms frame');
+    check(p.tick(54_000) > 0, '30 fps accepts 54ms frame');
+    p.reset();
+    check(near(p.tick(0), 1 / 60, 1e-9), 'reset starts fresh');
+    p.setRate(0);
+    check(Number.isFinite(p._interval) && p._interval > 0, 'invalid fps falls back cleanly');
+}
+
+function beat(loud, quiet) {
+    const env = new Envelope();
+    let top = 0;
+    let bottom = 1;
+    for (let i = 0; i < 600; i++) {
+        const v = env.step([i % 15 < 3 ? loud : quiet, 0, 0], 1 / 30)[0];
+        if (i > 300) {
+            top = Math.max(top, v);
+            bottom = Math.min(bottom, v);
+        }
+    }
+    return {top, bottom};
+}
+
+{   // loud, compressed music still moves, and quiet music moves as well
+    for (const [loud, quiet] of [[0.92, 0.76], [0.5, 0.34]]) {
+        const {top, bottom} = beat(loud, quiet);
+        check(top - bottom > 0.45, `beat ${quiet}-${loud}: ${bottom.toFixed(2)} to ${top.toFixed(2)}`);
+    }
+    const env = new Envelope();
+    for (let i = 0; i < 300; i++)
+        env.step([0.8, 0.8, 0.8], 1 / 30);
+    check(env.values.every(v => v < 0.15), 'a steady tone does not pulse');
+    for (let i = 0; i < 90; i++)
+        env.step([0, 0, 0], 1 / 30);
+    check(env.values.every(v => v === 0), 'silence returns to exactly zero');
+    env.step([NaN, Infinity, -4], 1 / 30);
+    check(env.values.every(v => v >= 0 && v <= 1), 'bad levels stay in range');
+    env.step([0.8, 0.4, 0.2], 0.1);
+    const snap = [...env.values];
+    env.step([0.9, 0.9, 0.9], NaN);
+    env.step(null, -1);
+    check(env.values.every((v, i) => v === snap[i]), 'invalid envelope dt preserves finite state');
+    env.reset();
+    check(env.values.every(v => v === 0), 'reset clears envelope');
+}
+
+{   // the clock stays small, wraps negative values and handles bad inputs
+    let last = foldTime(0, 900);
+    let biggest = 0;
+    let inRange = true;
+    for (let t = 0; t < 4000; t += 0.05) {
+        const v = foldTime(t, 900);
+        biggest = Math.max(biggest, Math.abs(v - last));
+        inRange &&= v >= 0 && v <= 900;
+        last = v;
+    }
+    check(inRange, 'folded time stays in range');
+    check(biggest < 0.0501, `folded time is continuous (${biggest})`);
+    check(foldTime(-10, 900) >= 0 && foldTime(-10, 900) <= 900, 'negative clock stays in 0..limit');
+    check(foldTime(NaN, 900) === 0 && foldTime(10, 0) === 0 && foldTime(10, -5) === 0, 'invalid foldTime returns 0');
+}
+
+check(near(1 - approach(5, 0.2), (1 - approach(5, 0.1)) ** 2, 1e-12), 'easing does not depend on step size');
+check(approach(0, 0.1) === 0 && approach(5, 0) === 0 && approach(5, -1) === 0 && approach(5, NaN) === 0,
+    'invalid approach returns 0');
+
+{   // coverTilt: corners, center, clamping, calm and NaN
+    const c = coverTilt(0, 0);
+    check(c.rotX === 0 && c.rotY === 0 && near(c.scale, 1.04, 1e-9), 'coverTilt center');
+    const tl = coverTilt(-0.5, -0.5);
+    check(near(tl.rotX, 11, 1e-9) && near(tl.rotY, -11, 1e-9), 'coverTilt top-left');
+    const br = coverTilt(2, 2);
+    check(near(br.rotX, -11, 1e-9) && near(br.rotY, 11, 1e-9), 'coverTilt clamps outside bounds');
+    const calm = coverTilt(0.5, -0.5, true);
+    check(near(calm.rotY, 11 * 0.35, 1e-9) && near(calm.scale, 1.014, 1e-9), 'coverTilt scales down in calm');
+    const bad = coverTilt(NaN, 0.2);
+    check(bad.rotX === 0 && bad.rotY === 0 && bad.scale === 1, 'coverTilt NaN resets');
+}
+
+{   // evaluateThrow: thresholds, flick velocity, direction, scale and capabilities
+    check(evaluateThrow({dx: -47, velocity: 0, canNext: true}) === 0, 'below distance threshold does not skip');
+    check(evaluateThrow({dx: -48, velocity: 0, canNext: true}) === 1, 'throw left skips next');
+    check(evaluateThrow({dx: 48, velocity: 0, canPrevious: true}) === -1, 'throw right skips previous');
+    check(evaluateThrow({dx: -20, velocity: -450, canNext: true}) === 1, 'fast aligned flick triggers skip');
+    check(evaluateThrow({dx: -20, velocity: 500, canNext: true}) === 0, 'opposing velocity does not flick-trigger');
+    check(evaluateThrow({dx: -19, velocity: -900, canNext: true}) === 0, 'tiny movement never flick-triggers');
+    check(evaluateThrow({dx: -48, scale: 2, canNext: true}) === 0, '2x scale scales distance threshold');
+    check(evaluateThrow({dx: -96, scale: 2, canNext: true}) === 1, '2x scale triggers at 96px');
+    check(evaluateThrow({dx: -60, canNext: false, canPrevious: true}) === 0, 'next blocked by capability');
+    check(evaluateThrow({dx: 60, canNext: true, canPrevious: false}) === 0, 'previous blocked by capability');
+    check(evaluateThrow({dx: NaN, canNext: true}) === 0 && evaluateThrow() === 0, 'invalid throw returns 0');
+}
+
+{   // lerpPlayPolygons: endpoints, midpoint and clamping
+    check(JSON.stringify(lerpPlayPolygons(0)) === JSON.stringify(PLAY_POLYGONS), 'morph 0 is play');
+    check(JSON.stringify(lerpPlayPolygons(1)) === JSON.stringify(PAUSE_POLYGONS), 'morph 1 is pause');
+    check(JSON.stringify(lerpPlayPolygons(-2)) === JSON.stringify(PLAY_POLYGONS), 'morph clamps below 0');
+    check(JSON.stringify(lerpPlayPolygons(3)) === JSON.stringify(PAUSE_POLYGONS), 'morph clamps above 1');
+    check(JSON.stringify(lerpPlayPolygons(NaN)) === JSON.stringify(PLAY_POLYGONS), 'morph NaN defaults to play');
+    const mid = lerpPlayPolygons(0.5);
+    check(near(mid[0][0][0], 7.5, 1e-9) && near(mid[1][1][0], 18, 1e-9), 'morph 0.5 midpoint');
+}
+
+{   // easeOutExpo: normalized endpoints, monotonicity and invalid inputs
+    check(easeOutExpo(0) === 0 && easeOutExpo(-1) === 0 && easeOutExpo(NaN) === 0,
+        'easeOutExpo returns 0 at <= 0 and NaN');
+    check(easeOutExpo(1) === 1 && easeOutExpo(2) === 1, 'easeOutExpo returns 1 at >= 1');
+    check(easeOutExpo(0.5) > 0.9 && easeOutExpo(0.5) < 1, 'easeOutExpo rises fast and stays bounded');
+    let mono = true;
+    for (let i = 0; i < 20; i++)
+        mono &&= easeOutExpo(i / 20) <= easeOutExpo((i + 1) / 20);
+    check(mono, 'easeOutExpo is monotonically increasing');
+}
+
+{   // trackTextSlide: stagger, directions, calm, scale and exact rest
+    const s0 = trackTextSlide(0, 1, 1, false, 1);
+    check(s0.opacity === 0 && near(s0.tx, 34, 1e-9) && near(s0.skewDeg, -10, 1e-9) &&
+        near(s0.blurRadius, 10, 1e-9) && !s0.done, 'trackTextSlide holds at t=0 during delay');
+    const delay1 = TEXT_SLIDE_DELAY_BASE_MS + TEXT_SLIDE_STAGGER_MS;
+    const mid1 = trackTextSlide(delay1 + 120, 1, -1, false, 1);
+    check(mid1.opacity > 0 && mid1.opacity < 255 && mid1.tx < 0 && mid1.skewDeg > 0 &&
+        mid1.blurRadius > 0 && !mid1.done, 'trackTextSlide reverses cleanly for backward direction');
+    const mid2 = trackTextSlide(delay1 + 120, 2, 1, false, 1);
+    check(mid2.blurRadius > mid1.blurRadius && mid2.opacity < mid1.opacity,
+        'later stagger index trails earlier index');
+    const calm = trackTextSlide(delay1, 1, 1, true, 1);
+    check(near(calm.tx, 34 * 0.45, 1e-9) && near(calm.skewDeg, -10 * 0.45, 1e-9) &&
+        near(calm.blurRadius, 10 * 0.45, 1e-9), 'calm softens slide, skew and blur');
+    const hiDpi = trackTextSlide(TEXT_SLIDE_DELAY_BASE_MS, 0, 1, false, 2);
+    check(near(hiDpi.tx, 68, 1e-9) && near(hiDpi.blurRadius, 20, 1e-9) &&
+        near(hiDpi.skewDeg, -10, 1e-9), 'scale scales offset and blur, not skew angle');
+    const end = trackTextSlide(delay1 + TEXT_SLIDE_DURATION_MS, 1, 1, false, 1);
+    check(end.opacity === 255 && end.tx === 0 && end.skewDeg === 0 &&
+        end.blurRadius === 0 && end.done, 'trackTextSlide settles cleanly');
+    const bad = trackTextSlide(NaN, NaN, 1, false, NaN);
+    check(bad.done && bad.opacity === 255 && bad.tx === 0 && bad.blurRadius === 0,
+        'trackTextSlide NaN settles cleanly');
+}
+
+{   // interpolateFlightRect: endpoints, moving targets and mid-flight reversal
+    const thumb = {x: 800, y: 12, width: 22, height: 22, radius: 11};
+    const card = {x: 758, y: 74, width: 148, height: 148, radius: 16};
+    const atStart = interpolateFlightRect(thumb, card, 0);
+    check(atStart.x === thumb.x && atStart.width === thumb.width && atStart.radius === thumb.radius,
+        'flight starts at source rect');
+    const atEnd = interpolateFlightRect(thumb, card, 1);
+    check(Math.abs(atEnd.x - card.x) < 1e-6 && Math.abs(atEnd.y - card.y) < 1e-6 &&
+        Math.abs(atEnd.width - card.width) < 1e-6 && Math.abs(atEnd.height - card.height) < 1e-6 &&
+        Math.abs(atEnd.radius - card.radius) < 1e-6, 'flight ends at exact target rect');
+
+    const mid = interpolateFlightRect(thumb, card, 0.35);
+    const shiftedCard = {x: 702, y: 90, width: 148, height: 148, radius: 16};
+    const shiftedEnd = interpolateFlightRect(thumb, shiftedCard, 1);
+    check(Math.abs(shiftedEnd.x - shiftedCard.x) < 1e-6 &&
+        Math.abs(shiftedEnd.y - shiftedCard.y) < 1e-6,
+    'dynamic target change lands within sub-pixel precision');
+
+    const movedThumb = {x: 830, y: 12, width: 22, height: 22, radius: 11};
+    const revStart = interpolateFlightRect(mid, movedThumb, 0);
+    const revEnd = interpolateFlightRect(mid, movedThumb, 1);
+    check(Math.abs(revStart.x - mid.x) < 1e-6 &&
+        Math.abs(revEnd.x - movedThumb.x) < 1e-6 &&
+        Math.abs(revEnd.width - movedThumb.width) < 1e-6,
+    'mid-flight reversal starts from current rect and lands at target');
+    const invalid = interpolateFlightRect(null, {x: NaN, y: 5, width: -2, height: NaN, radius: -1}, NaN);
+    check(invalid.width === 1 && invalid.height === 1 && invalid.radius === 0 &&
+        Number.isFinite(invalid.x), 'invalid flight inputs stay finite and positive');
+}
+
+finish('motionLogic');
