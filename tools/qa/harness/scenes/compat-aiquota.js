@@ -2,9 +2,9 @@
 // Copyright (C) 2026 Hamza Gouda
 //
 // Compatibility scene for the "far left Joined" top-bar layout with the
-// Bordeaux 56 px panel theme, a read-only copy of aiquota@hamza-gouda placed on
-// the left beside the workspace dots (panel-position='left'), and Hippocrene
-// joined with the clock in the centre.
+// Bordeaux 56 px panel theme, a read-only copy of espial@hamza-gouda (or
+// legacy aiquota@hamza-gouda) placed on the left beside the workspace dots
+// (panel-position='left'), and Hippocrene joined with the clock in the centre.
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -15,7 +15,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {makeCover, song, startPlayer} from '../fixtures.js';
 
 const HIPPOCRENE = 'hippocrene@hamza-gouda';
-const AIQUOTA = 'aiquota@hamza-gouda';
+const AIQUOTA_CANDIDATES = ['espial@hamza-gouda', 'aiquota@hamza-gouda'];
 const ENABLED = 1;
 
 export default async function ({wait, shot}) {
@@ -25,6 +25,7 @@ export default async function ({wait, shot}) {
             result.failed.push(what);
     };
     const extension = uuid => Main.extensionManager.lookup(uuid);
+    const AIQUOTA = AIQUOTA_CANDIDATES.find(id => Boolean(extension(id))) ?? AIQUOTA_CANDIDATES[0];
     const notch = () => extension(HIPPOCRENE)?.stateObj?._parts?.at(-1) ?? null;
 
     const themeCss = GLib.getenv('HPQA_THEME_CSS');
@@ -49,6 +50,7 @@ export default async function ({wait, shot}) {
             if (extension(uuid)) {
                 Main.extensionManager.enableExtension(uuid);
                 enabled.push(uuid);
+                await wait(500);
             }
         }
         await wait(2500);

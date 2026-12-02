@@ -46,7 +46,20 @@ trap cleanup EXIT
 
 home=$base/home
 ext=$home/.local/share/gnome-shell/extensions
-mkdir -p "$ext" "$home/.config/glib-2.0/settings" "$home/.cache"
+mkdir -p "$ext" "$home/.local/share/applications" \
+    "$home/.config/glib-2.0/settings" "$home/.cache"
+for app_id in org.gnome.Extensions.desktop com.mattjakeman.ExtensionManager.desktop; do
+    printf '[Desktop Entry]\nType=Application\nName=Disabled in QA\nHidden=true\n' \
+        > "$home/.local/share/applications/$app_id"
+done
+touch "$home/.local/share/gnome-shell/update-check-46"
+if shell_ver=$(gnome-shell --version 2>/dev/null); then
+    shell_major=${shell_ver#GNOME Shell }
+    shell_major=${shell_major%%.*}
+    if [[ $shell_major =~ ^[0-9]+$ ]]; then
+        touch "$home/.local/share/gnome-shell/update-check-$shell_major"
+    fi
+fi
 cp -r -- "$qa/harness" "$ext/hippocrene-qa@harness"
 cp -r -- "$root/extension/lib" "$ext/hippocrene-qa@harness/lib"
 cp -r -- "$root/tests/support" "$ext/hippocrene-qa@harness/support"
@@ -85,6 +98,28 @@ cat > "$home/.config/glib-2.0/settings/keyfile" <<KEYS
 enabled-extensions=['hippocrene-qa@harness']
 disable-user-extensions=false
 welcome-dialog-last-shown-version='999'
+
+[org/gnome/system/location]
+enabled=false
+
+[org/gnome/shell/weather]
+automatic-location=false
+
+[system/proxy]
+mode='manual'
+ignore-hosts=['localhost', '127.0.0.0/8', '::1']
+
+[system/proxy/http]
+host='127.0.0.1'
+port=1
+
+[system/proxy/https]
+host='127.0.0.1'
+port=1
+
+[system/proxy/socks]
+host='127.0.0.1'
+port=1
 KEYS
 if [[ -n ${HPQA_KEYFILE:-} ]]; then
     printf '\n%s\n' "$HPQA_KEYFILE" >> "$home/.config/glib-2.0/settings/keyfile"
@@ -148,6 +183,8 @@ vars=(
     XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user
     XDG_SESSION_ID=c1 GSETTINGS_BACKEND=keyfile GIO_USE_VFS=local
     GVFS_DISABLE_FUSE=1 NO_AT_BRIDGE=1 GTK_A11Y=none
+    http_proxy=http://127.0.0.1:1 https_proxy=http://127.0.0.1:1
+    all_proxy=socks5://127.0.0.1:1 'no_proxy=localhost,127.0.0.1,::1'
     DBUS_SYSTEM_BUS_ADDRESS="unix:path=$run/system"
     HPQA_BASE="$base" HPQA_DIR="$qa" HPQA_OUT="$out" HPQA_SCENE="$scene"
     HPQA_SIZE="${HPQA_SIZE:-1920x1200}"
@@ -173,7 +210,7 @@ fi
 cat "$out/result.json"
 echo
 # These come from the Shell itself, so a scene could pass while hiding them.
-if grep -E 'JS ERROR|Cogl-.*(WARNING|CRITICAL)|Clutter-CRITICAL|GLib-GObject-CRITICAL|Failed to compile|already disposed' "$out/shell.log"; then
+if grep -E 'JS ERROR|Cogl-.*(WARNING|CRITICAL)|Clutter-CRITICAL|GLib-GObject-CRITICAL|Failed to compile|already disposed|Error while downloading update|Update check failed' "$out/shell.log"; then
     echo "the Shell logged errors" >&2
     exit 1
 fi
