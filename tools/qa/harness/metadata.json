@@ -1,0 +1,6 @@
+{
+  "uuid": "hippocrene-qa@harness",
+  "name": "Hippocrene QA",
+  "description": "Runs one test scene in a private, headless GNOME Shell.",
+  "shell-version": ["46", "47", "48", "49"]
+}
