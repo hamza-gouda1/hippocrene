@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Hamza Gouda
+
+[package]
+name = "hippocrene-levels"
+version = "0.1.0"
+edition = "2021"
+description = "Turns speaker output into three audio levels for the Hippocrene GNOME Shell extension"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/hamza-gouda1/hippocrene"
+publish = false
+
+[dependencies]
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
