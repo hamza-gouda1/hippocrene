@@ -129,6 +129,47 @@ class FakeTimer {
 const RUNNING = Gvc.MixerStreamState.RUNNING;
 const IDLE = Gvc.MixerStreamState.IDLE;
 
+class FakeUIDevice {
+    constructor(id, props = {}) {
+        this.id = id;
+        this.description = props.description ?? `Output ${id}`;
+        this.origin = props.origin ?? '';
+        this.icon_name = props.iconName ?? 'audio-card';
+        this.port_name = props.portName ?? '';
+        this.port_available = props.portAvailable ?? true;
+        this.stream_id = props.streamId ?? 0;
+        this.gicon = props.gicon ?? null;
+    }
+
+    get_id() {
+        return this.id;
+    }
+
+    get_description() {
+        return this.description;
+    }
+
+    get_origin() {
+        return this.origin;
+    }
+
+    get_icon_name() {
+        return this.icon_name;
+    }
+
+    get_port() {
+        return this.port_name;
+    }
+
+    get_stream_id() {
+        return this.stream_id;
+    }
+
+    get_gicon() {
+        return this.gicon;
+    }
+}
+
 class FakeControl {
     constructor(ready = true) {
         this._handlers = new Map();
@@ -137,10 +178,47 @@ class FakeControl {
         this.inputs = [];
         this.sinkWrites = 0;
         this.sink = null;
+        this.sinks = [];
+        this.uiOutputs = new Map();
+        this.activeOutputId = null;
+        this.changedOutputs = [];
     }
 
     get_default_sink() {
         return this.sink;
+    }
+
+    get_sinks() {
+        if (this.sinks.length > 0)
+            return [...this.sinks];
+        return this.sink ? [this.sink] : [];
+    }
+
+    lookup_output_id(id) {
+        return this.uiOutputs.get(id) ?? null;
+    }
+
+    lookup_device_from_stream(stream) {
+        if (!stream)
+            return null;
+        const sid = stream.id ?? stream.get_id?.();
+        for (const dev of this.uiOutputs.values()) {
+            if (dev.stream_id === sid)
+                return dev;
+        }
+        return null;
+    }
+
+    get_stream_from_device(device) {
+        if (!device)
+            return null;
+        return this.get_sinks().find(s => (s.id ?? s.get_id?.()) === device.stream_id) ?? null;
+    }
+
+    change_output(device) {
+        this.changedOutputs.push(device.get_id());
+        this.activeOutputId = device.get_id();
+        this.fire('active-output-update', device.get_id());
     }
 
     get_state() {
@@ -188,6 +266,16 @@ class FakeControl {
     remove(stream) {
         this.inputs = this.inputs.filter(s => s !== stream);
         this.fire('stream-removed', stream.id);
+    }
+
+    addOutput(dev) {
+        this.uiOutputs.set(dev.get_id(), dev);
+        this.fire('output-added', dev.get_id());
+    }
+
+    removeOutput(id) {
+        this.uiOutputs.delete(id);
+        this.fire('output-removed', id);
     }
 }
 
@@ -587,6 +675,90 @@ test('default glib timer drives outputRunning over real main loop', async () => 
     const m = new Mixer({control: c});
     eq(m.outputRunning, false);
     m.destroy();
+});
+
+test('tracks multiple outputs, skips unavailable ports, hot-plugs earbuds, and switches only on user choice', async () => {
+    const c = new FakeControl();
+    const s1 = new FakeSink(IDLE);
+    s1.id = 10;
+    s1.form_factor = 'internal';
+    s1.port = 'analog-output-speaker';
+    c.sink = s1;
+    c.sinks = [s1];
+
+    const speakers = new FakeUIDevice(1, {
+        description: 'Speakers',
+        origin: 'Built-in Audio',
+        iconName: 'audio-speakers',
+        streamId: 10,
+    });
+    const unavailable = new FakeUIDevice(2, {
+        description: 'Headphones',
+        origin: 'Built-in Audio',
+        iconName: 'audio-headphones',
+        portAvailable: false,
+    });
+    c.uiOutputs.set(1, speakers);
+    c.uiOutputs.set(2, unavailable);
+
+    const m = new Mixer({control: c});
+    let changes = 0;
+    m.connect('changed', () => changes++);
+    eq(m.outputs.length, 1, 'available output discovered on READY');
+    eq(m.activeOutput?.id, 1);
+    eq(m.activeOutput?.chipLabel, 'Speakers');
+    eq(m.activeOutput?.listLabel, 'Speakers – Built-in Audio');
+    eq(c.changedOutputs, [], 'never changes output automatically');
+    eq(c.sinkWrites, 0);
+
+    // Hot-plug Bluetooth earbuds + active-output-update
+    const s2 = new FakeSink(IDLE);
+    s2.id = 11;
+    s2.form_factor = 'headset';
+    s2.port = 'headset-output';
+    c.sinks = [s1, s2];
+    const bt = new FakeUIDevice(5, {
+        description: 'soundcore P40i',
+        origin: '',
+        iconName: 'audio-headset-bluetooth',
+        streamId: 11,
+    });
+    c.addOutput(bt);
+    c.activeOutputId = 5;
+    c.sink = s2;
+    c.fire('active-output-update', 5);
+    c.fire('default-sink-changed', 11);
+    await turn();
+    eq(m.outputs.length, 2);
+    eq(m.activeOutput?.id, 5);
+    eq(m.activeOutput?.chipLabel, 'soundcore P40i');
+    eq(m.activeOutput?.iconName, 'audio-headset-bluetooth');
+    assert(changes >= 1, 'output change emits changed signal');
+
+    // User switches back to Speakers
+    eq(m.setOutput(1), true);
+    eq(c.changedOutputs, [1]);
+    eq(m.activeOutput?.id, 1);
+    eq(m.setOutput(999), false, 'unknown output returns false');
+
+    // Hot-unplug Bluetooth and lose default -> activeOutput handles missing default cleanly
+    c.sink = null;
+    c.sinks = [];
+    c.activeOutputId = null;
+    c.removeOutput(5);
+    c.fire('default-sink-changed', 0);
+    await turn();
+    eq(m.outputs.length, 1);
+    c.removeOutput(1);
+    await turn();
+    eq(m.outputs, []);
+    eq(m.activeOutput, null);
+
+    m.destroy();
+    eq(m.outputs, []);
+    eq(m.activeOutput, null);
+    eq(m.setOutput(1), false);
+    eq(c.handlerCount, 0);
 });
 
 await run('mixer');

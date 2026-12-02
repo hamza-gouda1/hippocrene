@@ -4,6 +4,7 @@
 import GLib from 'gi://GLib';
 import Gvc from 'gi://Gvc';
 import {Emitter} from './signals.js';
+import {formatOutputLabel} from './mixerLogic.js';
 
 const STREAM_PROPS = [
     'notify::volume', 'notify::is-muted',
@@ -38,12 +39,17 @@ export class Mixer extends Emitter {
         this._destroyed = false;
         this._idleId = 0;
         this._streams = new Map();
+        this._uiOutputs = new Map();
+        this._fallbackSinks = new Map();
+        this._outputs = [];
+        this._activeOutputId = null;
         this._signature = '';
 
         this._controlIds = [
             control.connect('state-changed', () => {
                 this._sync();
                 this._watchSink();
+                this._syncOutputs();
             }),
             control.connect('stream-added', () => this._sync()),
             control.connect('stream-removed', () => this._sync()),
@@ -51,12 +57,19 @@ export class Mixer extends Emitter {
                 if (this._destroyed)
                     return;
                 this._watchSink();
+                this._syncOutputs();
                 this.emit('output-changed');
             }),
+            control.connect('output-added', (_c, id) => this._onOutputAdded(id)),
+            control.connect('output-removed', (_c, id) => this._onOutputRemoved(id)),
+            control.connect('active-output-update', (_c, id) => this._onActiveOutputUpdate(id)),
+            control.connect('card-added', () => this._syncOutputs()),
+            control.connect('card-removed', () => this._syncOutputs()),
         ];
         this._sync(false);
         this._watchSink(false);
-        this._signature = JSON.stringify([this.streams, this._outputRunning]);
+        this._syncOutputs(false);
+        this._signature = JSON.stringify([this.streams, this._outputRunning, this._outputs]);
     }
 
     get _ready() {
@@ -204,6 +217,192 @@ export class Mixer extends Emitter {
         return [...this._streams.values()].map(e => this._describe(e.stream));
     }
 
+    get outputs() {
+        return this._outputs.map(o => ({...o}));
+    }
+
+    get activeOutput() {
+        const active = this._outputs.find(o => o.active);
+        return active ? {...active} : null;
+    }
+
+    _deviceId(device, fallback = 0) {
+        const id = device?.get_id?.() ?? device?.id ?? fallback;
+        return typeof id === 'number' ? id : fallback;
+    }
+
+    _onOutputAdded(id) {
+        if (this._destroyed || !this._ready)
+            return;
+        const dev = this._control.lookup_output_id?.(id);
+        if (dev)
+            this._uiOutputs.set(id, dev);
+        this._syncOutputs();
+    }
+
+    _onOutputRemoved(id) {
+        if (this._destroyed)
+            return;
+        this._uiOutputs.delete(id);
+        if (this._activeOutputId === id)
+            this._activeOutputId = null;
+        this._syncOutputs();
+    }
+
+    _onActiveOutputUpdate(id) {
+        if (this._destroyed)
+            return;
+        this._activeOutputId = id;
+        if (this._ready && !this._uiOutputs.has(id)) {
+            const dev = this._control.lookup_output_id?.(id);
+            if (dev)
+                this._uiOutputs.set(id, dev);
+        }
+        this._syncOutputs();
+    }
+
+    _syncOutputs(notify = true) {
+        if (this._destroyed)
+            return;
+        this._fallbackSinks.clear();
+        if (!this._ready) {
+            this._uiOutputs.clear();
+            this._activeOutputId = null;
+            this._outputs = [];
+            if (notify)
+                this._queueChanged();
+            return;
+        }
+
+        const lookup = typeof this._control.lookup_output_id === 'function'
+            ? id => this._control.lookup_output_id(id) : null;
+        if (lookup) {
+            for (const id of [...this._uiOutputs.keys()]) {
+                const dev = lookup(id);
+                if (!dev || dev.port_available === false)
+                    this._uiOutputs.delete(id);
+                else
+                    this._uiOutputs.set(id, dev);
+            }
+        }
+
+        const sinks = typeof this._control.get_sinks === 'function'
+            ? (this._control.get_sinks() ?? []) : (this._sink ? [this._sink] : []);
+        let maxKnownId = 0;
+        for (const sink of sinks) {
+            const dev = this._control.lookup_device_from_stream?.(sink);
+            if (dev && dev.port_available !== false) {
+                const id = this._deviceId(dev);
+                if (id > 0) {
+                    this._uiOutputs.set(id, dev);
+                    maxKnownId = Math.max(maxKnownId, id);
+                }
+            }
+        }
+        if (lookup) {
+            for (const id of this._uiOutputs.keys()) {
+                if (typeof id === 'number')
+                    maxKnownId = Math.max(maxKnownId, id);
+            }
+            const limit = Math.max(32, maxKnownId + 16);
+            for (let id = 1; id <= limit; id++) {
+                const dev = lookup(id);
+                if (dev && dev.port_available !== false)
+                    this._uiOutputs.set(id, dev);
+                else if (!dev)
+                    this._uiOutputs.delete(id);
+            }
+        }
+
+        const defaultSink = this._control.get_default_sink?.() ?? this._sink ?? null;
+        const defaultSinkId = defaultSink?.get_id?.() ?? defaultSink?.id ?? null;
+        let activeKey = null;
+        if (this._activeOutputId !== null && this._uiOutputs.has(this._activeOutputId)) {
+            activeKey = this._activeOutputId;
+        } else if (defaultSink) {
+            const dev = this._control.lookup_device_from_stream?.(defaultSink);
+            const devId = dev ? this._deviceId(dev) : null;
+            if (devId !== null && this._uiOutputs.has(devId)) {
+                activeKey = devId;
+            } else if (defaultSinkId != null) {
+                for (const [id, d] of this._uiOutputs) {
+                    if ((d.get_stream_id?.() ?? d.stream_id) === defaultSinkId) {
+                        activeKey = id;
+                        break;
+                    }
+                }
+            }
+        }
+
+        const list = [];
+        for (const [id, dev] of [...this._uiOutputs.entries()].sort((a, b) => a[0] - b[0])) {
+            if (dev.port_available === false)
+                continue;
+            const description = dev.get_description?.() ?? dev.description ?? '';
+            const origin = dev.get_origin?.() ?? dev.origin ?? '';
+            const {chipLabel, listLabel} = formatOutputLabel({description, origin});
+            const streamId = dev.get_stream_id?.() ?? dev.stream_id;
+            const stream = this._control.get_stream_from_device?.(dev) ??
+                sinks.find(s => (s.get_id?.() ?? s.id) === streamId) ?? null;
+            const iconName = dev.get_icon_name?.() ?? dev.icon_name ??
+                stream?.get_icon_name?.() ?? stream?.icon_name ?? '';
+            const formFactor = stream?.get_form_factor?.() ?? stream?.form_factor ?? '';
+            const portName = dev.get_port?.() ?? dev.port_name ?? stream?.get_port?.() ?? stream?.port ?? '';
+            list.push({
+                id,
+                chipLabel,
+                listLabel,
+                iconName,
+                formFactor,
+                portName,
+                active: id === activeKey,
+            });
+        }
+
+        if (list.length === 0) {
+            for (const sink of sinks) {
+                const sid = sink?.get_id?.() ?? sink?.id;
+                const desc = sink?.get_description?.() ?? sink?.description ?? sink?.get_name?.() ?? sink?.name ?? '';
+                if (sid == null || !desc)
+                    continue;
+                const fid = `sink:${sid}`;
+                this._fallbackSinks.set(fid, sink);
+                const {chipLabel, listLabel} = formatOutputLabel({description: desc});
+                list.push({
+                    id: fid,
+                    chipLabel,
+                    listLabel,
+                    iconName: sink.get_icon_name?.() ?? sink.icon_name ?? '',
+                    formFactor: sink.get_form_factor?.() ?? sink.form_factor ?? '',
+                    portName: sink.get_port?.() ?? sink.port ?? '',
+                    active: defaultSinkId != null && sid === defaultSinkId,
+                });
+            }
+        }
+
+        this._outputs = list;
+        if (notify)
+            this._queueChanged();
+    }
+
+    /** Switches default audio output only when explicitly chosen by the user. */
+    setOutput(id) {
+        if (this._destroyed || !this._ready || id == null)
+            return false;
+        const dev = (typeof id === 'number' ? this._control.lookup_output_id?.(id) : null) ??
+            this._uiOutputs.get(id) ?? null;
+        if (dev && typeof this._control.change_output === 'function') {
+            this._control.change_output(dev);
+            return true;
+        }
+        const sink = this._fallbackSinks.get(id) ?? null;
+        if (sink && typeof this._control.set_default_sink === 'function') {
+            this._control.set_default_sink(sink);
+            return true;
+        }
+        return false;
+    }
+
     _queueChanged() {
         if (this._idleId || this._destroyed)
             return;
@@ -211,7 +410,7 @@ export class Mixer extends Emitter {
             this._idleId = 0;
             if (this._destroyed)
                 return GLib.SOURCE_REMOVE;
-            const signature = JSON.stringify([this.streams, this._outputRunning]);
+            const signature = JSON.stringify([this.streams, this._outputRunning, this._outputs]);
             if (signature !== this._signature) {
                 this._signature = signature;
                 this.emit('changed');
@@ -262,6 +461,10 @@ export class Mixer extends Emitter {
         for (const entry of this._streams.values())
             this._release(entry);
         this._streams.clear();
+        this._uiOutputs.clear();
+        this._fallbackSinks.clear();
+        this._outputs = [];
+        this._activeOutputId = null;
         if (this._idleId) {
             GLib.source_remove(this._idleId);
             this._idleId = 0;
