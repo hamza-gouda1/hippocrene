@@ -6,20 +6,13 @@ import Cogl from 'gi://Cogl';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
-import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import {approach, clamp, FramePacer} from './motionLogic.js';
-import {
-    MELT_DECLARATIONS, MELT_DIRECT_DECLARATIONS, MELT_DIRECT_FRAGMENT,
-    MELT_FRAGMENT,
-} from './shaders.js';
+import {MELT_DIRECT_DECLARATIONS, MELT_DIRECT_FRAGMENT} from './shaders.js';
 
 const MELT_SECONDS = 1.05;
 const FPS = 60;
-const EMPTY_UNIFORMS = {
-    u_size: 2, u_radius: 1, u_progress: 1, u_direction: 1, u_incoming: 1, u_gain: 1,
-};
 const DIRECT_UNIFORMS = [
     'u_size_x', 'u_size_y', 'u_radius', 'u_progress',
     'u_direction', 'u_incoming', 'u_gain', 'u_opacity',
@@ -115,32 +108,6 @@ class HippocreneImageMeltEffect extends Clutter.Effect {
         box.set_size(width, height);
         pipelineNode.add_texture_rectangle(box, 0, 0, 1, 1);
     }
-});
-
-const EmptyMeltEffect = GObject.registerClass(
-class HippocreneMeltEffect extends Shell.GLSLEffect {
-    _init(params) {
-        super._init(params);
-        this._locations = {};
-        for (const name of Object.keys(EMPTY_UNIFORMS))
-            this._locations[name] = this.get_uniform_location(name);
-    }
-
-    vfunc_build_pipeline() {
-        this.add_glsl_snippet(Shell.SnippetHook.FRAGMENT,
-            MELT_DECLARATIONS, MELT_FRAGMENT, true);
-    }
-
-    setParams({width, height, radius, progress, direction, incoming, gain}) {
-        this.set_uniform_float(this._locations.u_size, 2, [width, height]);
-        this.set_uniform_float(this._locations.u_radius, 1, [radius]);
-        this.set_uniform_float(this._locations.u_progress, 1, [progress]);
-        this.set_uniform_float(this._locations.u_direction, 1, [direction]);
-        this.set_uniform_float(this._locations.u_incoming, 1, [incoming]);
-        this.set_uniform_float(this._locations.u_gain, 1, [gain]);
-    }
-
-    release() {}
 });
 
 /** The largest centred part of `pixbuf` with the given aspect ratio. */
@@ -289,8 +256,10 @@ export class Cover {
                 // Fall back to the empty icon when a cover fails to upload.
             }
         }
+        const rounded = Math.round(this._radius);
         const actor = new St.Bin({
             style_class: 'hippocrene-cover-layer hippocrene-cover-empty',
+            style: `background-color: #262b36; color: #dfe2e8; border-radius: ${rounded}px;`,
             x_expand: true,
             y_expand: true,
             child: new St.Icon({
@@ -299,9 +268,7 @@ export class Cover {
                     St.ThemeContext.get_for_stage(global.stage).scale_factor)),
             }),
         });
-        const effect = new EmptyMeltEffect();
-        actor.add_effect(effect);
-        return {actor, effect};
+        return {actor, effect: null, lastRadius: rounded};
     }
 
     _start() {
@@ -342,8 +309,10 @@ export class Cover {
     _dropLayer(layer) {
         if (!layer)
             return;
-        layer.effect.release?.();
-        layer.actor.remove_effect(layer.effect);
+        if (layer.effect) {
+            layer.effect.release?.();
+            layer.actor.remove_effect(layer.effect);
+        }
         layer.actor.destroy();
     }
 
@@ -360,10 +329,19 @@ export class Cover {
         const w = Math.max(1, width);
         const h = Math.max(1, height);
         const radius = Math.min(this._radius, width / 2, height / 2);
+        const rounded = Math.round(radius);
         for (const layer of [this._back, this._front]) {
             if (!layer)
                 continue;
             const fx = layer.effect;
+            if (!fx) {
+                if (layer.lastRadius !== rounded) {
+                    layer.lastRadius = rounded;
+                    layer.actor.style = `background-color: #262b36; color: #dfe2e8; border-radius: ${rounded}px;`;
+                }
+                layer.actor.opacity = layer === this._front ? Math.round(eased * 255) : 255;
+                continue;
+            }
             fx.setParams({
                 width: w,
                 height: h,
@@ -391,8 +369,8 @@ export class Cover {
         for (const id of this._actorIds)
             this.actor.disconnect(id);
         this._actorIds = [];
-        this._back?.effect.release?.();
-        this._front?.effect.release?.();
+        this._back?.effect?.release?.();
+        this._front?.effect?.release?.();
         this._front = null;
         this._back = null;
         this._pixbuf = null;

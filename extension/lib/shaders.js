@@ -41,6 +41,7 @@ uniform float u_size_x, u_size_y;
 uniform float u_reach;
 uniform float u_time;
 uniform float u_motion;
+uniform float u_stream;
 uniform float u_gain;
 uniform float u_opacity;
 uniform float u_energy_x, u_energy_y, u_energy_z;
@@ -63,8 +64,9 @@ float rounded_box(vec2 p, vec4 rect, float radius) {
 }
 
 float smooth_min(float a, float b, float k) {
-    float h = max(k - abs(a - b), 0.0) / k;
-    return min(a, b) - h * h * k * 0.25;
+    float sk = max(k, 1e-4);
+    float h = max(sk - abs(a - b), 0.0) / sk;
+    return min(a, b) - h * h * sk * 0.25;
 }
 
 float liquid(vec2 p) {
@@ -72,9 +74,23 @@ float liquid(vec2 p) {
     vec4 u_body = vec4(u_body_x, u_body_y, u_body_w, u_body_h);
     float notch = rounded_box(p, u_notch, u_notch.w * 0.5);
     float body = rounded_box(p, u_body, min(30.0, min(u_body.z, u_body.w) * 0.5));
+    float top_guard = smoothstep(u_body.y, u_body.y + 28.0, p.y);
     body += sin(p.x * 0.023 + u_time * 2.3) * cos(p.y * 0.02 - u_time * 1.7) *
-        (1.8 * u_energy_x + 9.0 * u_motion);
-    return smooth_min(notch, body, 1.0 + u_motion * 74.0);
+        (1.8 * u_energy_x + 7.5 * u_motion) * top_guard;
+    float base = min(notch, body);
+    if (u_stream > 0.001) {
+        float cx = u_notch.x + u_notch.z * 0.5;
+        float top_y = u_notch.y + u_notch.w * 0.5;
+        float bot_y = max(top_y + 2.0, u_body.y + 18.0);
+        float span = max(bot_y - top_y, 1.0);
+        float t = clamp((p.y - top_y) / span, 0.0, 1.0);
+        float pinch = 1.0 - 0.56 * sin(3.14159265 * t);
+        float radius = 12.0 * u_stream * pinch;
+        float neck = length(vec2(p.x - cx, p.y - clamp(p.y, top_y, bot_y))) - radius;
+        neck += (1.0 - smoothstep(0.18, 0.72, u_stream)) * 6.5 * sin(3.14159265 * t);
+        return smooth_min(base, neck, 9.0 * u_stream);
+    }
+    return base;
 }
 
 vec3 flow(vec2 p) {
@@ -126,7 +142,8 @@ vec2 push = vec2(0.0);
 float ring = 0.0;
 ${APPLY_WAVES}
 
-float d = liquid(p) - ring * 8.0;
+float gap_mask = mix(0.25, 1.0, smoothstep(u_body_y - 6.0, u_body_y + 4.0, p.y));
+float d = liquid(p) - ring * 8.0 * gap_mask;
 if (d > u_reach) {
     cogl_color_out = vec4(0.0);
 } else {
@@ -210,49 +227,6 @@ float fg_cov = max(played_cov, handle_cov);
 vec4 fg = vec4(u_r, u_g, u_b, 1.0) * (fg_cov * u_a);
 vec4 bg = vec4(1.0) * (rest_cov * 0.24);
 cogl_color_out = (fg + bg * (1.0 - fg.a)) * u_opacity;
-`;
-
-// An unset sampler uniform reads texture unit 0, which is the actor itself.
-export const MELT_DECLARATIONS = `
-uniform sampler2D u_texture;
-uniform vec2 u_size;
-uniform float u_radius;
-uniform float u_progress;
-uniform float u_direction;
-uniform float u_incoming;
-uniform float u_gain;
-
-${NOISE}
-`;
-
-export const MELT_FRAGMENT = `
-vec2 uv = cogl_tex_coord_in[0].xy;
-float grain = noise(uv * 4.0) * 0.6 + noise(uv * 12.0) * 0.4;
-float sweep = u_direction > 0.0 ? 1.0 - uv.x : uv.x;
-float front = u_progress * 1.65 - (sweep * 0.8 + grain * 0.6);
-float arrived = smoothstep(0.0, 0.12, front);
-float melt = exp(-front * front * 22.0) * sin(3.14159 * u_progress);
-vec2 pull = (vec2(noise(uv * 5.0 + 7.0), noise(uv * 5.0 + 19.0)) - 0.5) * melt * 0.62 +
-    vec2(u_direction * melt * 0.16, 0.0);
-if (u_incoming > 0.5)
-    pull = -pull;
-// The texture can have a transparent border. Sampling it would pull holes
-// into the cover.
-vec2 inset = min(vec2(2.5) / max(u_size, vec2(1.0)), vec2(0.49));
-vec4 near = texture2D(u_texture, clamp(uv + pull, inset, 1.0 - inset));
-vec3 colour = vec3(near.r,
-                   texture2D(u_texture, clamp(uv + pull * 0.75, inset, 1.0 - inset)).g,
-                   texture2D(u_texture, clamp(uv + pull * 0.5, inset, 1.0 - inset)).b);
-colour += colour * melt * 0.5;
-float grey = dot(colour, vec3(0.2126, 0.7152, 0.0722)) * 0.72;
-colour = mix(vec3(grey), colour, 0.4 + 0.6 * u_gain);
-
-vec2 p = uv * u_size;
-vec2 half_size = u_size * 0.5;
-vec2 q = abs(p - half_size) - half_size + u_radius;
-float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - u_radius;
-float shown = smoothstep(0.5, -0.5, d) * mix(1.0, arrived, u_incoming);
-cogl_color_out = vec4(min(colour, vec3(near.a)), near.a) * shown * cogl_color_in.a;
 `;
 
 export const MELT_DIRECT_DECLARATIONS = `

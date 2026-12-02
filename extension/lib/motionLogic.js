@@ -139,6 +139,32 @@ export function lerpPlayPolygons(morph) {
 }
 
 /**
+ * Returns the opening pour stream factor (0..1) and whether it has snapped
+ * cleanly. Dropping spawns a narrow stream from the centre of the notch that
+ * thins down and snaps cleanly around 0.30-0.44 s with zero lingering film.
+ */
+export function pourStream(since, {
+    dropSeconds = 0.14,
+    snapSeconds = 0.44,
+    opening = true,
+    calm = false,
+} = {}) {
+    if (!opening || !Number.isFinite(since) || since < 0)
+        return {stream: 0, snapped: false};
+    if (since >= snapSeconds)
+        return {stream: 0, snapped: true};
+    const scale = calm ? 0.72 : 1;
+    if (since < dropSeconds) {
+        const u = clamp(since / Math.max(dropSeconds, 1e-4), 0, 1);
+        const raw = 0.45 + 0.55 * (1 - Math.pow(1 - u, 3));
+        return {stream: raw * scale, snapped: false};
+    }
+    const span = Math.max(snapSeconds - dropSeconds, 1e-4);
+    const u = clamp((since - dropSeconds) / span, 0, 1);
+    return {stream: Math.pow(1 - u, 1.45) * scale, snapped: false};
+}
+
+/**
  * Folds an ever-growing clock into 0..limit by running back and forth. 32-bit
  * shader floats stay precise, and the flow never jumps as it would on a reset.
  */
@@ -186,13 +212,14 @@ export class SpringRect {
     /**
      * @param {number} dt seconds
      * @param {ArrayLike<number>} stiffness one value per component
-     * @param {number} damping ratio, below 1
+     * @param {number|ArrayLike<number>} damping ratio (or per-component array), below 1
      */
     step(dt, stiffness, damping) {
         if (!(dt > 0))
             return;
-        const zeta = clamp(damping, 0.05, 0.99);
         for (let i = 0; i < 4; i++) {
+            const rawDamping = Array.isArray(damping) ? damping[i] : damping;
+            const zeta = clamp(rawDamping, 0.05, 0.995);
             const omega = Math.sqrt(stiffness[i]);
             const decay = zeta * omega;
             const ringing = omega * Math.sqrt(1 - zeta * zeta);

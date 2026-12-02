@@ -4,7 +4,7 @@
 import {
     SpringRect, Waves, FramePacer, Envelope, approach, coverTilt, easeOutExpo,
     evaluateThrow, foldTime, interpolateFlightRect, lerpPlayPolygons,
-    PAUSE_POLYGONS, PLAY_POLYGONS, TEXT_SLIDE_DELAY_BASE_MS,
+    PAUSE_POLYGONS, PLAY_POLYGONS, pourStream, TEXT_SLIDE_DELAY_BASE_MS,
     TEXT_SLIDE_DURATION_MS, TEXT_SLIDE_STAGGER_MS, trackTextSlide, WAVE_COUNT,
 } from '../extension/lib/motionLogic.js';
 import {check, finish} from './support/check.js';
@@ -284,6 +284,39 @@ check(approach(0, 0.1) === 0 && approach(5, 0) === 0 && approach(5, -1) === 0 &&
     const invalid = interpolateFlightRect(null, {x: NaN, y: 5, width: -2, height: NaN, radius: -1}, NaN);
     check(invalid.width === 1 && invalid.height === 1 && invalid.radius === 0 &&
         Number.isFinite(invalid.x), 'invalid flight inputs stay finite and positive');
+}
+
+{   // array damping keeps the top edge from overshooting while the bottom stays springy
+    const s = new SpringRect();
+    s.aim(748, 54, 68, 68);
+    s.snap();
+    s.aim(740, 42, 440, 380);
+    let minTop = Infinity;
+    let maxBottom = -Infinity;
+    for (let i = 0; i < 120; i++) {
+        s.step(1 / 60, [190, 260, 210, 150], [0.65, 0.99, 0.6, 0.6]);
+        minTop = Math.min(minTop, s.pos[1]);
+        maxBottom = Math.max(maxBottom, s.pos[1] + s.pos[3]);
+    }
+    check(minTop >= 42 - 1e-6, `top edge must not overshoot target y (got ${minTop})`);
+    check(maxBottom > 422 + 2, `bottom edge keeps springy overshoot (got ${maxBottom})`);
+}
+
+{   // pourStream: drop, thinning pour, clean snap by 0.44 s, calm scaling and closing
+    const d0 = pourStream(0.08, {opening: true});
+    const d1 = pourStream(0.14, {opening: true});
+    const d2 = pourStream(0.26, {opening: true});
+    const d3 = pourStream(0.44, {opening: true});
+    const d4 = pourStream(0.65, {opening: true});
+    check(d0.stream > 0 && !d0.snapped, 'stream active during initial drop');
+    check(d1.stream > d2.stream && d2.stream > 0 && !d2.snapped, 'stream thins monotonically after drop');
+    check(d3.stream === 0 && d3.snapped, 'stream snaps cleanly at snapSeconds');
+    check(d4.stream === 0 && d4.snapped, 'stream stays zero after snap');
+    const cCalm = pourStream(0.22, {opening: true, calm: true});
+    const cFull = pourStream(0.22, {opening: true, calm: false});
+    check(cCalm.stream > 0 && cCalm.stream < cFull.stream, 'calm softens stream radius');
+    check(pourStream(0.44, {opening: true, calm: true}).stream === 0, 'calm also snaps cleanly');
+    check(pourStream(0.2, {opening: false}).stream === 0, 'closing produces no pour stream');
 }
 
 finish('motionLogic');

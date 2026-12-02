@@ -8,7 +8,7 @@ import GObject from 'gi://GObject';
 import St from 'gi://St';
 
 import {
-    FramePacer, SpringRect, WAVE_COUNT, Waves, approach, clamp, foldTime,
+    FramePacer, pourStream, SpringRect, WAVE_COUNT, Waves, approach, clamp, foldTime,
 } from './motionLogic.js';
 import {DECLARATIONS, FRAGMENT} from './shaders.js';
 import {DEFAULT_PALETTE} from './palette.js';
@@ -16,10 +16,13 @@ import {DEFAULT_PALETTE} from './palette.js';
 const OPEN_FPS = 60;
 const CLOSED_FPS = 30;
 const CLOSED_INTERVAL_MS = 33;
-const STIFFNESS = [190, 250, 210, 150];
+const STIFFNESS = [190, 260, 210, 150];
 const FIRM = STIFFNESS.map(k => k * 3);
-const DAMPING = 0.6;
-const DROP_SECONDS = 0.16;
+// Top y avoids overshooting into the notch while x, width and bottom height stay springy.
+const DAMPING_OPEN = [0.65, 0.99, 0.6, 0.6];
+const DAMPING_CLOSE = 0.6;
+const DROP_SECONDS = 0.14;
+const SNAP_SECONDS = 0.44;
 const POUR_SECONDS = 1.1;
 const DROP_SIZE = 68;
 const DROP_GAP = 22;
@@ -33,7 +36,7 @@ const WAVE_UNIFORM_NAMES = Array.from({length: WAVE_COUNT}, (_, i) =>
     [`u_w${i}x`, `u_w${i}y`, `u_w${i}z`, `u_w${i}w`]).flat();
 
 const UNIFORM_NAMES = [
-    'u_size_x', 'u_size_y', 'u_reach', 'u_time', 'u_motion', 'u_gain', 'u_opacity',
+    'u_size_x', 'u_size_y', 'u_reach', 'u_time', 'u_motion', 'u_stream', 'u_gain', 'u_opacity',
     'u_energy_x', 'u_energy_y', 'u_energy_z',
     'u_primary_r', 'u_primary_g', 'u_primary_b',
     'u_deep_r', 'u_deep_g', 'u_deep_b',
@@ -135,6 +138,8 @@ export class Liquid {
         this._time = 4;
         this._since = POUR_SECONDS;
         this._motion = 0;
+        this._stream = 0;
+        this._snapRippled = true;
         this._gain = 0;
         this._playing = false;
         this._calm = false;
@@ -202,6 +207,8 @@ export class Liquid {
         this._card = {...rect};
         if (opening) {
             this._since = 0;
+            this._stream = 0;
+            this._snapRippled = false;
             this._pacer.setRate(OPEN_FPS);
             this._pacer.reset();
         }
@@ -216,6 +223,8 @@ export class Liquid {
             return;
         this._card = null;
         this._since = 0;
+        this._stream = 0;
+        this._snapRippled = true;
         if (!this._animated)
             this._jump();
         this._wake();
@@ -299,9 +308,9 @@ export class Liquid {
 
     _aim() {
         const n = this._notch;
-        if (this._since < DROP_SECONDS) {
-            this._body.aim(n.x + (n.width - DROP_SIZE) / 2, n.y + n.height + DROP_GAP,
-                DROP_SIZE, DROP_SIZE);
+        if (this._card && this._since < DROP_SECONDS) {
+            const dropY = Math.max(n.y + n.height + DROP_GAP, this._card.y + 16);
+            this._body.aim(n.x + (n.width - DROP_SIZE) / 2, dropY, DROP_SIZE, DROP_SIZE);
         } else if (this._card) {
             const c = this._card;
             this._body.aim(c.x, c.y, c.width, c.height);
@@ -313,6 +322,8 @@ export class Liquid {
     _jump() {
         this._since = POUR_SECONDS;
         this._motion = 0;
+        this._stream = 0;
+        this._snapRippled = true;
         this._waves.clear();
         this._aim();
         this._body.snap();
@@ -413,14 +424,31 @@ export class Liquid {
         this._since += dt;
         this._aim();
         const pouring = this._since < POUR_SECONDS;
-        this._body.step(dt, this._card && !pouring ? FIRM : STIFFNESS, DAMPING);
+        const damping = this._card ? DAMPING_OPEN : DAMPING_CLOSE;
+        this._body.step(dt, this._card && !pouring ? FIRM : STIFFNESS, damping);
+        if (this._card && this._since >= DROP_SECONDS && this._body.pos[1] < this._card.y) {
+            this._body.pos[1] = this._card.y;
+            if (this._body.vel[1] < 0)
+                this._body.vel[1] = 0;
+        }
         this._body.pos[2] = Math.max(8, this._body.pos[2]);
         this._body.pos[3] = Math.max(8, this._body.pos[3]);
 
-        const goal = pouring
-            ? clamp(this._body.speed / 900, 0, 1)
-            : clamp(this._body.speed / 5000, 0, 0.12);
-        this._motion += (goal - this._motion) * approach(goal > this._motion ? 22 : 5, dt);
+        const {stream, snapped} = pourStream(this._since, {
+            dropSeconds: DROP_SECONDS,
+            snapSeconds: SNAP_SECONDS,
+            opening: this._card !== null,
+            calm: this._calm,
+        });
+        this._stream = stream;
+        if (this._card && !this._snapRippled && snapped) {
+            this._snapRippled = true;
+            this._waves.add(this._notch.x + this._notch.width * 0.5, this._card.y,
+                this._calm ? 0.22 : 0.52);
+        }
+
+        const goal = pouring ? clamp(this._body.speed / 1200, 0, 1) : 0;
+        this._motion += (goal - this._motion) * approach(goal > this._motion ? 22 : 12, dt);
         if (this._motion < 1e-3 && goal < 1e-3)
             this._motion = 0;
 
@@ -467,7 +495,7 @@ export class Liquid {
     }
 
     _isStill() {
-        if (this._playing || this._gain > 0 || this._motion > 0)
+        if (this._playing || this._gain > 0 || this._motion > 0 || this._stream > 0)
             return false;
         if (this._since < POUR_SECONDS || !this._body.settled || this._waves.active)
             return false;
@@ -503,6 +531,7 @@ export class Liquid {
         fx.setScalar('u_size_y', size[1]);
         fx.setScalar('u_time', foldTime(this._time, TIME_LIMIT));
         fx.setScalar('u_motion', this._motion);
+        fx.setScalar('u_stream', this._stream);
         fx.setScalar('u_gain', this._gain);
         fx.setScalar('u_energy_x', energy[0]);
         fx.setScalar('u_energy_y', energy[1]);
