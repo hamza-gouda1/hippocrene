@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Hamza Gouda
 
 import Gio from 'gi://Gio';
-import GLib from 'gi://GLib';
 import Secret from 'gi://Secret?version=1';
 
 import {parseTokenBundle, serializeTokenBundle} from './spotifyLogic.js';
@@ -14,19 +13,17 @@ const ATTRIBUTES = Object.freeze({
     account: 'default',
 });
 
-let _schema = null;
+// Built for each call rather than kept at module scope, so nothing outlives
+// disable(). It is a small description, not a connection.
 function getSchema() {
-    if (!_schema) {
-        _schema = Secret.Schema.new(
-            SCHEMA_ID,
-            Secret.SchemaFlags.NONE,
-            {
-                service: Secret.SchemaAttributeType.STRING,
-                account: Secret.SchemaAttributeType.STRING,
-            }
-        );
-    }
-    return _schema;
+    return Secret.Schema.new(
+        SCHEMA_ID,
+        Secret.SchemaFlags.NONE,
+        {
+            service: Secret.SchemaAttributeType.STRING,
+            account: Secret.SchemaAttributeType.STRING,
+        }
+    );
 }
 
 function defaultStore(secretValue, cancellable) {
@@ -145,4 +142,3 @@ export class SpotifySecretStore {
     }
 }
 
-void GLib;
