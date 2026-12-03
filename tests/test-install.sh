@@ -438,7 +438,9 @@ extract_dir="$tmp/extracted"
 mkdir -p -- "$extract_dir"
 unzip -q -- "$zip1" -d "$extract_dir"
 assert_not_exists "$extract_dir/bin"
-assert_file "$extract_dir/schemas/gschemas.compiled"
+assert_file "$extract_dir/schemas/org.gnome.shell.extensions.hippocrene.gschema.xml"
+[[ ! -e $extract_dir/schemas/gschemas.compiled ]] ||
+    fail "release archive ships compiled schemas"
 for js_file in "$extract_dir/extension.js" "$extract_dir/prefs.js" "$extract_dir/lib/"*.js; do
     node --input-type=module --check < "$js_file" || fail "syntax check failed for $js_file"
 done
@@ -447,10 +449,12 @@ done
 bad_zip_bin="$tmp/bad-bin.zip"
 bad_zip_extra="$tmp/bad-extra.zip"
 bad_zip_nl="$tmp/bad-nl.zip"
+bad_zip_schema="$tmp/bad-schema.zip"
 cp -- "$zip1" "$bad_zip_bin"
 cp -- "$zip1" "$bad_zip_extra"
 cp -- "$zip1" "$bad_zip_nl"
-python3 - "$bad_zip_bin" "$bad_zip_extra" "$bad_zip_nl" <<'PY'
+cp -- "$zip1" "$bad_zip_schema"
+python3 - "$bad_zip_bin" "$bad_zip_extra" "$bad_zip_nl" "$bad_zip_schema" <<'PY'
 import sys
 import zipfile
 
@@ -460,9 +464,11 @@ with zipfile.ZipFile(sys.argv[2], "a") as zf:
     zf.writestr("notes/extra.txt", b"extra")
 with zipfile.ZipFile(sys.argv[3], "a") as zf:
     zf.writestr("lib/evil.js\n", b"// bad")
+with zipfile.ZipFile(sys.argv[4], "a") as zf:
+    zf.writestr("schemas/gschemas.compiled", b"GVariant")
 PY
 
-for bad_zip in "$bad_zip_bin" "$bad_zip_extra" "$bad_zip_nl"; do
+for bad_zip in "$bad_zip_bin" "$bad_zip_extra" "$bad_zip_nl" "$bad_zip_schema"; do
     set +e
     run_in_env "/usr/bin:/bin" "$repo/tools/package.sh" --verify "$bad_zip" > /dev/null 2>&1
     rc=$?

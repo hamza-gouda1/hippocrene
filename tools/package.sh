@@ -88,7 +88,6 @@ EXPECTED_EXACT = {
     "stylesheet.css",
     "LICENSE",
     "schemas/org.gnome.shell.extensions.hippocrene.gschema.xml",
-    "schemas/gschemas.compiled",
 }
 LIB_RE = re.compile(r"^lib/[A-Za-z0-9_.-]+\.js\Z")
 LOCALE_RE = re.compile(r"^locale/[A-Za-z0-9_@.-]+/LC_MESSAGES/hippocrene\.mo\Z")
@@ -157,8 +156,10 @@ with zipfile.ZipFile(archive_path, "r") as zf:
     version_name = meta.get("version-name")
     if not isinstance(version_name, str) or not version_name.strip():
         raise SystemExit("metadata.json missing non-empty version-name")
-    if not zf.read("schemas/gschemas.compiled"):
-        raise SystemExit("schemas/gschemas.compiled is empty")
+    # GNOME 44 and later compile schemas on install, and extensions.gnome.org
+    # rejects 45+ packages that ship them.
+    if "schemas/gschemas.compiled" in zf.namelist():
+        raise SystemExit("schemas/gschemas.compiled must not be shipped")
 
 print(f"Verified archive ({len(seen)} files): {archive_path}")
 PY
@@ -269,11 +270,8 @@ for js_file in "${lib_files[@]}"; do
 done
 
 install -m 0644 -- "$EXT_SRC/schemas/$SCHEMA_ID.gschema.xml" "$stage/schemas/"
-glib-compile-schemas --strict "$stage/schemas"
-if [[ ! -s $stage/schemas/gschemas.compiled ]]; then
-    printf 'Error: compiled schema missing after glib-compile-schemas.\n' >&2
-    exit 1
-fi
+# Validate only. GNOME compiles schemas itself when the archive is installed.
+glib-compile-schemas --strict --dry-run "$stage/schemas"
 
 if ((${#po_files[@]} > 0)); then
     if ! command -v msgfmt >/dev/null 2>&1; then
