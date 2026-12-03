@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Hippocrene 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/hamza-gouda1/hippocrene/issues\n"
-"POT-Creation-Date: 2026-12-02 01:15+0200\n"
+"POT-Creation-Date: 2026-12-03 16:40+0200\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: Hamza Gouda\n"
 "Language-Team: none\n"
@@ -164,8 +164,8 @@ msgstr ""
 
 #: extension/prefs.js:294
 msgid ""
-"Hippocrene works without it using gentle motion. Run install.sh to build the "
-"sound helper."
+"Hippocrene works without it using gentle motion. Installing from source with "
+"install.sh adds it."
 msgstr ""
 
 #: extension/prefs.js:306
@@ -174,10 +174,9 @@ msgstr ""
 
 #: extension/prefs.js:307
 msgid ""
-"Optional Like button and Up next queue for Spotify. Enter your own Spotify "
-"app Client ID (Development Mode requires Spotify Premium) and register "
-"http://127.0.0.1/callback as its Redirect URI. Sign-in tokens are stored "
-"only in your system keyring."
+"Optional Like button and Up next queue. Create a Spotify app (Development "
+"Mode needs Premium), add the Redirect URI below to it, and paste its Client "
+"ID. Tokens stay in your keyring."
 msgstr ""
 
 #: extension/prefs.js:311
@@ -233,165 +232,174 @@ msgid "Not signed in"
 msgstr ""
 
 #: extension/prefs.js:442
+#, javascript-format
+msgid "Another program is using port %d. Close it and try again."
+msgstr ""
+
+#: extension/prefs.js:444
 msgid "Spotify sign-in failed."
 msgstr ""
 
-#: extension/prefs.js:465 extension/prefs.js:468
+#: extension/prefs.js:470 extension/prefs.js:473
 msgid "Could not clear Spotify keyring tokens."
 msgstr ""
 
-#: extension/lib/card.js:335
+#: extension/prefs.js:488
+msgid "Redirect URI"
+msgstr ""
+
+#: extension/lib/card.js:333
 msgid "Spotify is signed out."
 msgstr ""
 
-#: extension/lib/card.js:337
+#: extension/lib/card.js:335
 msgid "Spotify rate limit active. Try again shortly."
 msgstr ""
 
-#: extension/lib/card.js:339
+#: extension/lib/card.js:337
 msgid "Spotify session not found. Sign in in settings."
 msgstr ""
 
-#: extension/lib/card.js:341
+#: extension/lib/card.js:339
 msgid "Spotify session expired. Sign in again in settings."
 msgstr ""
 
-#: extension/lib/card.js:343
+#: extension/lib/card.js:341
 msgid "Spotify permission denied. Check app access in settings."
 msgstr ""
 
-#: extension/lib/card.js:345
+#: extension/lib/card.js:343
 msgid "Could not update liked state."
 msgstr ""
 
-#: extension/lib/card.js:347
+#: extension/lib/card.js:345
 msgid "Could not load Up next queue."
 msgstr ""
 
-#: extension/lib/card.js:349
+#: extension/lib/card.js:347
 msgid "Spotify service unavailable."
 msgstr ""
 
-#: extension/lib/card.js:351
+#: extension/lib/card.js:349
 msgid "Spotify response could not be read."
 msgstr ""
 
-#: extension/lib/card.js:353
+#: extension/lib/card.js:351
 msgid "Spotify response exceeded size limit."
 msgstr ""
 
-#: extension/lib/card.js:355
+#: extension/lib/card.js:353
 msgid "Spotify request timed out."
 msgstr ""
 
-#: extension/lib/card.js:638
+#: extension/lib/card.js:674
 msgid "Shuffle"
 msgstr ""
 
-#: extension/lib/card.js:641
+#: extension/lib/card.js:677
 msgid "Repeat"
 msgstr ""
 
-#: extension/lib/card.js:652
+#: extension/lib/card.js:688
 msgid "Previous"
 msgstr ""
 
-#: extension/lib/card.js:655
+#: extension/lib/card.js:691
 msgid "Back 10 seconds"
 msgstr ""
 
-#: extension/lib/card.js:662 extension/lib/card.js:1328
+#: extension/lib/card.js:698 extension/lib/card.js:1492
 msgid "Play"
 msgstr ""
 
-#: extension/lib/card.js:674
+#: extension/lib/card.js:710
 msgid "Forward 10 seconds"
 msgstr ""
 
-#: extension/lib/card.js:675
+#: extension/lib/card.js:711
 msgid "Next"
 msgstr ""
 
-#: extension/lib/card.js:685 extension/lib/card.js:699
-#: extension/lib/card.js:1344
+#: extension/lib/card.js:721 extension/lib/card.js:735
+#: extension/lib/card.js:1508
 msgid "Mute"
 msgstr ""
 
-#: extension/lib/card.js:687 extension/lib/card.js:701
+#: extension/lib/card.js:723 extension/lib/card.js:737
 msgid "Volume"
 msgstr ""
 
-#: extension/lib/card.js:1210
+#: extension/lib/card.js:776
+msgid "Audio output"
+msgstr ""
+
+#: extension/lib/card.js:1350
 #, javascript-format
 msgid "Open %s"
 msgstr ""
 
-#: extension/lib/card.js:1306
+#: extension/lib/card.js:1470
 msgid "Repeat one"
 msgstr ""
 
-#: extension/lib/card.js:1307
+#: extension/lib/card.js:1471
 msgid "Repeat all"
 msgstr ""
 
-#: extension/lib/card.js:1307
+#: extension/lib/card.js:1471
 msgid "Repeat off"
 msgstr ""
 
-#: extension/lib/card.js:1328
+#: extension/lib/card.js:1492
 msgid "Pause"
 msgstr ""
 
-#: extension/lib/card.js:1344
+#: extension/lib/card.js:1508
 msgid "Unmute"
 msgstr ""
 
-#: extension/lib/card.js:1663
+#: extension/lib/card.js:1827
 msgid "Playback position"
 msgstr ""
 
-#: extension/lib/card.js:1664
+#: extension/lib/card.js:1828
 #, javascript-format
 msgid "%s of %s"
 msgstr ""
 
-#: extension/lib/card.js:1688
+#: extension/lib/card.js:1852
 #, javascript-format
 msgid "%d app"
 msgid_plural "%d apps"
 msgstr[0] ""
 msgstr[1] ""
 
-#: extension/lib/card.js:1725 extension/lib/card.js:1864
+#: extension/lib/card.js:1892 extension/lib/card.js:2031
 msgid "Like this track"
 msgstr ""
 
-#: extension/lib/card.js:1766 extension/lib/card.js:1785
+#: extension/lib/card.js:1933 extension/lib/card.js:1952
 msgid "Up next"
 msgstr ""
 
-#: extension/lib/card.js:1864
+#: extension/lib/card.js:2031
 msgid "Remove from liked songs"
 msgstr ""
 
-#: extension/lib/card.js:2094
+#: extension/lib/card.js:2263
 msgid "Loading queue…"
 msgstr ""
 
-#: extension/lib/card.js:2130
+#: extension/lib/card.js:2299
 msgid "Queue is empty"
 msgstr ""
 
-#: extension/lib/card.js:2330 extension/lib/card.js:2342
-#, javascript-format
-msgid "%s volume"
-msgstr ""
-
-#: extension/lib/card.js:760
-msgid "Audio output"
-msgstr ""
-
-#: extension/lib/card.js:2280
+#: extension/lib/card.js:2360
 #, javascript-format
 msgid "Audio output: %s"
+msgstr ""
+
+#: extension/lib/card.js:2693 extension/lib/card.js:2705
+#, javascript-format
+msgid "%s volume"
 msgstr ""

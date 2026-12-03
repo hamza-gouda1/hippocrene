@@ -71,8 +71,10 @@ app.connect('activate', () => {
 
             // 2. Check privacy & Spotify setup wording
             const spDesc = (h.spotifyGroup.description ?? '').toLowerCase();
-            check(spDesc.includes('http://127.0.0.1/callback') && !spDesc.includes('localhost'),
-                'Spotify setup instructions specify http://127.0.0.1/callback without localhost');
+            check(h.spotifyRedirectRow.subtitle === 'http://127.0.0.1:29173/callback' &&
+                h.spotifyRedirectRow.subtitle_selectable && !spDesc.includes('localhost'),
+            'Spotify setup shows the exact, copyable Redirect URI with its port');
+            check(spDesc.length <= 200, `Spotify setup text stays short (${spDesc.length})`);
             check(spDesc.includes('keyring'), 'Spotify setup mentions keyring-only token storage');
             check(!h.spotifyLoginButton.sensitive && !h.spotifyLogoutButton.visible && !h.spotifyCancelButton.visible,
                 'Spotify buttons stay inactive/hidden when logged out without client ID');

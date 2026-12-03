@@ -14,7 +14,7 @@ import {
     findShortcutConflicts, helperStatus, indexToMotion, isValidShortcut,
     motionToIndex,
 } from './lib/prefsLogic.js';
-import {isValidClientId} from './lib/spotifyLogic.js';
+import {REDIRECT_URI, isValidClientId} from './lib/spotifyLogic.js';
 
 function _translateShortcutReason(reason) {
     switch (reason) {
@@ -291,7 +291,7 @@ export default class HippocrenePreferences extends ExtensionPreferences {
             title: status.reason === 'not-executable'
                 ? _('Sound helper is not executable')
                 : _('Sound helper not installed'),
-            subtitle: _('Hippocrene works without it using gentle motion. Run install.sh to build the sound helper.'),
+            subtitle: _('Hippocrene works without it using gentle motion. Installing from source with install.sh adds it.'),
             visible: !status.installed,
         });
         helperNoticeRow.add_prefix(new Gtk.Image({
@@ -304,7 +304,7 @@ export default class HippocrenePreferences extends ExtensionPreferences {
         // -------------------------------------------------------------- Spotify
         const spotify = new Adw.PreferencesGroup({
             title: _('Spotify'),
-            description: _('Optional Like button and Up next queue for Spotify. Enter your own Spotify app Client ID (Development Mode requires Spotify Premium) and register http://127.0.0.1/callback as its Redirect URI. Sign-in tokens are stored only in your system keyring.'),
+            description: _('Optional Like button and Up next queue. Create a Spotify app (Development Mode needs Premium), add the Redirect URI below to it, and paste its Client ID. Tokens stay in your keyring.'),
         });
 
         const spotifyClientIdRow = new Adw.EntryRow({
@@ -438,7 +438,9 @@ export default class HippocrenePreferences extends ExtensionPreferences {
                 settings.set_uint64('spotify-auth-rev', settings.get_uint64('spotify-auth-rev') + 1);
             } catch (e) {
                 if (!prefsClosed) {
-                    if (e?.code !== 'cancelled')
+                    if (e?.code === 'port-in-use')
+                        lastSpotifyError = _('Another program is using port %d. Close it and try again.').replace('%d', String(e.port));
+                    else if (e?.code !== 'cancelled')
                         lastSpotifyError = e?.message ?? _('Spotify sign-in failed.');
                 }
                 settings.set_boolean('spotify-connected', false);
@@ -458,8 +460,11 @@ export default class HippocrenePreferences extends ExtensionPreferences {
             settings.set_boolean('spotify-connected', false);
             settings.set_uint64('spotify-auth-rev', settings.get_uint64('spotify-auth-rev') + 1);
             syncSpotify();
+            let auth = null;
             try {
-                const auth = await ensureSpotifyAuth();
+                auth = await ensureSpotifyAuth();
+                // Signing out still clears the keyring if the window closed
+                // meanwhile; the user asked for it.
                 const res = await auth.logout();
                 if (!res?.ok && !prefsClosed)
                     lastSpotifyError = res?.message ?? _('Could not clear Spotify keyring tokens.');
@@ -468,12 +473,24 @@ export default class HippocrenePreferences extends ExtensionPreferences {
                     lastSpotifyError = e?.message ?? _('Could not clear Spotify keyring tokens.');
             } finally {
                 loggingOut = false;
-                if (!prefsClosed)
+                // Closing destroys only what existed then, so an object made
+                // while the window was closing is destroyed here.
+                if (prefsClosed)
+                    auth?.destroy();
+                else
                     syncSpotify();
             }
         });
         syncSpotify();
 
+        // Selectable, so it can be copied into the Spotify dashboard exactly.
+        const spotifyRedirectRow = new Adw.ActionRow({
+            title: _('Redirect URI'),
+            subtitle: REDIRECT_URI,
+            subtitle_selectable: true,
+        });
+
+        spotify.add(spotifyRedirectRow);
         spotify.add(spotifyClientIdRow);
         spotify.add(spotifyStatusRow);
         page.add(spotify);
@@ -493,6 +510,7 @@ export default class HippocrenePreferences extends ExtensionPreferences {
             liveLevelsRow,
             helperNoticeRow,
             spotifyGroup: spotify,
+            spotifyRedirectRow,
             spotifyClientIdRow,
             spotifyStatusRow,
             spotifyLoginButton,

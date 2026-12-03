@@ -6,8 +6,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Hippocrene 0.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/hamza-gouda1/hippocrene/issues\n"
-"POT-Creation-Date: 2026-12-02 01:15+0200\n"
-"PO-Revision-Date: 2026-12-02 01:17+0200\n"
+"POT-Creation-Date: 2026-12-03 16:40+0200\n"
+"PO-Revision-Date: 2026-12-03 16:45+0200\n"
 "Last-Translator: Hamza Gouda\n"
 "Language-Team: Arabic\n"
 "Language: ar\n"
@@ -169,10 +169,11 @@ msgstr "أداة الصوت المساعدة غير مثبّتة"
 
 #: extension/prefs.js:294
 msgid ""
-"Hippocrene works without it using gentle motion. Run install.sh to build the "
-"sound helper."
+"Hippocrene works without it using gentle motion. Installing from source with "
+"install.sh adds it."
 msgstr ""
-"يعمل Hippocrene بدونها بحركة هادئة. شغّل install.sh لبناء أداة الصوت المساعدة."
+"يعمل Hippocrene بدونها بحركة هادئة. يضيفها التثبيت من المصدر باستخدام "
+"install.sh."
 
 #: extension/prefs.js:306
 msgid "Spotify"
@@ -180,15 +181,13 @@ msgstr "Spotify"
 
 #: extension/prefs.js:307
 msgid ""
-"Optional Like button and Up next queue for Spotify. Enter your own Spotify "
-"app Client ID (Development Mode requires Spotify Premium) and register "
-"http://127.0.0.1/callback as its Redirect URI. Sign-in tokens are stored "
-"only in your system keyring."
+"Optional Like button and Up next queue. Create a Spotify app (Development "
+"Mode needs Premium), add the Redirect URI below to it, and paste its Client "
+"ID. Tokens stay in your keyring."
 msgstr ""
-"زر الإعجاب وقائمة التالي الاختياريان لـ Spotify. أدخل معرّف العميل (Client "
-"ID) لتطبيقك الخاص على Spotify (يتطلّب وضع التطوير اشتراك Spotify Premium)، "
-"وسجّل http://127.0.0.1/callback كعنوان إعادة التوجيه (Redirect URI). تُحفظ "
-"رموز الدخول في حلقة مفاتيح النظام فقط."
+"زر الإعجاب وقائمة التالي اختياريان. أنشئ تطبيقاً على Spotify (يتطلّب وضع "
+"التطوير اشتراك Premium)، وأضف إليه عنوان إعادة التوجيه أدناه، ثم الصق "
+"معرّف العميل (Client ID). تبقى الرموز في حلقة المفاتيح."
 
 #: extension/prefs.js:311
 msgid "Client ID"
@@ -243,129 +242,142 @@ msgid "Not signed in"
 msgstr "غير مسجّل الدخول"
 
 #: extension/prefs.js:442
+#, javascript-format
+msgid "Another program is using port %d. Close it and try again."
+msgstr "برنامج آخر يستخدم المنفذ %d. أغلقه وحاول مجدداً."
+
+#: extension/prefs.js:444
 msgid "Spotify sign-in failed."
 msgstr "فشل تسجيل الدخول إلى Spotify."
 
-#: extension/prefs.js:465 extension/prefs.js:468
+#: extension/prefs.js:470 extension/prefs.js:473
 msgid "Could not clear Spotify keyring tokens."
 msgstr "تعذّر مسح رموز Spotify من حلقة المفاتيح."
 
-#: extension/lib/card.js:335
+#: extension/prefs.js:488
+msgid "Redirect URI"
+msgstr "عنوان إعادة التوجيه (Redirect URI)"
+
+#: extension/lib/card.js:333
 msgid "Spotify is signed out."
 msgstr "تم تسجيل الخروج من Spotify."
 
-#: extension/lib/card.js:337
+#: extension/lib/card.js:335
 msgid "Spotify rate limit active. Try again shortly."
 msgstr "تم الوصول إلى حد طلبات Spotify. حاول مجدداً بعد قليل."
 
-#: extension/lib/card.js:339
+#: extension/lib/card.js:337
 msgid "Spotify session not found. Sign in in settings."
 msgstr "لم يُعثر على جلسة Spotify. سجّل الدخول من الإعدادات."
 
-#: extension/lib/card.js:341
+#: extension/lib/card.js:339
 msgid "Spotify session expired. Sign in again in settings."
 msgstr "انتهت صلاحية جلسة Spotify. سجّل الدخول مجدداً من الإعدادات."
 
-#: extension/lib/card.js:343
+#: extension/lib/card.js:341
 msgid "Spotify permission denied. Check app access in settings."
 msgstr "تم رفض إذن Spotify. تحقّق من صلاحيات التطبيق في الإعدادات."
 
-#: extension/lib/card.js:345
+#: extension/lib/card.js:343
 msgid "Could not update liked state."
 msgstr "تعذّر تحديث حالة الإعجاب."
 
-#: extension/lib/card.js:347
+#: extension/lib/card.js:345
 msgid "Could not load Up next queue."
 msgstr "تعذّر تحميل قائمة التشغيل التالي."
 
-#: extension/lib/card.js:349
+#: extension/lib/card.js:347
 msgid "Spotify service unavailable."
 msgstr "خدمة Spotify غير متاحة."
 
-#: extension/lib/card.js:351
+#: extension/lib/card.js:349
 msgid "Spotify response could not be read."
 msgstr "تعذّرت قراءة استجابة Spotify."
 
-#: extension/lib/card.js:353
+#: extension/lib/card.js:351
 msgid "Spotify response exceeded size limit."
 msgstr "تجاوزت استجابة Spotify الحد المسموح للحجم."
 
-#: extension/lib/card.js:355
+#: extension/lib/card.js:353
 msgid "Spotify request timed out."
 msgstr "انتهت مهلة طلب Spotify."
 
-#: extension/lib/card.js:638
+#: extension/lib/card.js:674
 msgid "Shuffle"
 msgstr "خلط"
 
-#: extension/lib/card.js:641
+#: extension/lib/card.js:677
 msgid "Repeat"
 msgstr "تكرار"
 
-#: extension/lib/card.js:652
+#: extension/lib/card.js:688
 msgid "Previous"
 msgstr "السابق"
 
-#: extension/lib/card.js:655
+#: extension/lib/card.js:691
 msgid "Back 10 seconds"
 msgstr "الرجوع 10 ثوانٍ"
 
-#: extension/lib/card.js:662 extension/lib/card.js:1328
+#: extension/lib/card.js:698 extension/lib/card.js:1492
 msgid "Play"
 msgstr "تشغيل"
 
-#: extension/lib/card.js:674
+#: extension/lib/card.js:710
 msgid "Forward 10 seconds"
 msgstr "التقدّم 10 ثوانٍ"
 
-#: extension/lib/card.js:675
+#: extension/lib/card.js:711
 msgid "Next"
 msgstr "التالي"
 
-#: extension/lib/card.js:685 extension/lib/card.js:699
-#: extension/lib/card.js:1344
+#: extension/lib/card.js:721 extension/lib/card.js:735
+#: extension/lib/card.js:1508
 msgid "Mute"
 msgstr "كتم الصوت"
 
-#: extension/lib/card.js:687 extension/lib/card.js:701
+#: extension/lib/card.js:723 extension/lib/card.js:737
 msgid "Volume"
 msgstr "مستوى الصوت"
 
-#: extension/lib/card.js:1210
+#: extension/lib/card.js:776
+msgid "Audio output"
+msgstr "مخرج الصوت"
+
+#: extension/lib/card.js:1350
 #, javascript-format
 msgid "Open %s"
 msgstr "فتح %s"
 
-#: extension/lib/card.js:1306
+#: extension/lib/card.js:1470
 msgid "Repeat one"
 msgstr "تكرار مقطع واحد"
 
-#: extension/lib/card.js:1307
+#: extension/lib/card.js:1471
 msgid "Repeat all"
 msgstr "تكرار الكل"
 
-#: extension/lib/card.js:1307
+#: extension/lib/card.js:1471
 msgid "Repeat off"
 msgstr "إيقاف التكرار"
 
-#: extension/lib/card.js:1328
+#: extension/lib/card.js:1492
 msgid "Pause"
 msgstr "إيقاف مؤقت"
 
-#: extension/lib/card.js:1344
+#: extension/lib/card.js:1508
 msgid "Unmute"
 msgstr "إلغاء كتم الصوت"
 
-#: extension/lib/card.js:1663
+#: extension/lib/card.js:1827
 msgid "Playback position"
 msgstr "موضع التشغيل"
 
-#: extension/lib/card.js:1664
+#: extension/lib/card.js:1828
 #, javascript-format
 msgid "%s of %s"
 msgstr "%s من %s"
 
-#: extension/lib/card.js:1688
+#: extension/lib/card.js:1852
 #, javascript-format
 msgid "%d app"
 msgid_plural "%d apps"
@@ -376,36 +388,32 @@ msgstr[3] "%d تطبيقات"
 msgstr[4] "%d تطبيقاً"
 msgstr[5] "%d تطبيق"
 
-#: extension/lib/card.js:1725 extension/lib/card.js:1864
+#: extension/lib/card.js:1892 extension/lib/card.js:2031
 msgid "Like this track"
 msgstr "الإعجاب بهذا المقطع"
 
-#: extension/lib/card.js:1766 extension/lib/card.js:1785
+#: extension/lib/card.js:1933 extension/lib/card.js:1952
 msgid "Up next"
 msgstr "التشغيل التالي"
 
-#: extension/lib/card.js:1864
+#: extension/lib/card.js:2031
 msgid "Remove from liked songs"
 msgstr "إزالة من الأغاني التي أعجبتني"
 
-#: extension/lib/card.js:2094
+#: extension/lib/card.js:2263
 msgid "Loading queue…"
 msgstr "جارٍ تحميل القائمة…"
 
-#: extension/lib/card.js:2130
+#: extension/lib/card.js:2299
 msgid "Queue is empty"
 msgstr "القائمة فارغة"
 
-#: extension/lib/card.js:2330 extension/lib/card.js:2342
-#, javascript-format
-msgid "%s volume"
-msgstr "مستوى صوت %s"
-
-#: extension/lib/card.js:760
-msgid "Audio output"
-msgstr "مخرج الصوت"
-
-#: extension/lib/card.js:2280
+#: extension/lib/card.js:2360
 #, javascript-format
 msgid "Audio output: %s"
 msgstr "مخرج الصوت: %s"
+
+#: extension/lib/card.js:2693 extension/lib/card.js:2705
+#, javascript-format
+msgid "%s volume"
+msgstr "مستوى صوت %s"
