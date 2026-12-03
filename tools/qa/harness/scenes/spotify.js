@@ -158,7 +158,6 @@ export default async function ({wait, shot}) {
             http,
             accountsOrigin: origin,
             allowedOrigins: [origin],
-            callbackTimeoutMs: 2000,
         });
         spotify._ownsTransport = false;
         spotify._secretStore = fakeSecret;

@@ -9,6 +9,11 @@ export const SPOTIFY_SCOPES = Object.freeze([
     'user-read-currently-playing',
 ]);
 export const CALLBACK_PATH = '/callback';
+// Spotify's dashboard rejects a loopback Redirect URI without a port, so sign-in
+// listens on one fixed port that users register once. It is below Linux's
+// ephemeral range (32768-60999), so outgoing connections never take it.
+export const CALLBACK_PORT = 29173;
+export const REDIRECT_URI = `http://127.0.0.1:${CALLBACK_PORT}${CALLBACK_PATH}`;
 export const MAX_RESPONSE_BYTES = 256 * 1024;
 export const MAX_CALLBACK_REQUEST_BYTES = 8 * 1024;
 export const MAX_QUEUE_ITEMS = 12;
@@ -175,7 +180,7 @@ export function isAllowedUrl(url, allowedOrigins = DEFAULT_ALLOWED_ORIGINS) {
 
 export function isLoopbackRedirectUri(uri) {
     return typeof uri === 'string' &&
-        /^http:\/\/127\.0\.0\.1(?::\d{1,5})?\/callback$/.test(uri);
+        /^http:\/\/127\.0\.0\.1:\d{1,5}\/callback$/.test(uri);
 }
 
 export function buildAuthorizeUrl({
@@ -190,7 +195,7 @@ export function buildAuthorizeUrl({
     if (!isValidClientId(clientId))
         throw new Error('Invalid Spotify client ID');
     if (!isLoopbackRedirectUri(redirectUri))
-        throw new Error('Redirect URI must use http://127.0.0.1/callback');
+        throw new Error('Redirect URI must be http://127.0.0.1:<port>/callback');
     if (typeof state !== 'string' || state.length < 16)
         throw new Error('Missing PKCE state');
     if (typeof challenge !== 'string' || challenge.length < 32)

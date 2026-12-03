@@ -5,13 +5,12 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Soup from 'gi://Soup?version=3.0';
 
-import {
-    SpotifyAuth, createHttpClient, sha256Bytes, startLoopbackCallback,
-} from '../extension/lib/spotifyAuth.js';
+import {SpotifyAuth, createHttpClient, sha256Bytes} from '../extension/lib/spotifyAuth.js';
+import {SpotifySignIn, startLoopbackCallback} from '../extension/lib/spotifyLogin.js';
 import {SpotifyClient} from '../extension/lib/spotifyClient.js';
 import {SpotifySecretStore} from '../extension/lib/spotifySecret.js';
 import {
-    MAX_QUEUE_ITEMS, base64UrlEncode,
+    MAX_QUEUE_ITEMS, REDIRECT_URI, base64UrlEncode,
 } from '../extension/lib/spotifyLogic.js';
 import {check, equal, finish, sleep, until} from './support/check.js';
 
@@ -315,7 +314,7 @@ async function main() {
     const secret = makeFakeSecretBacking();
     const http = createHttpClient({allowedOrigins, timeoutMs: 2000});
     let capturedAuthUrl = '';
-    const auth = new SpotifyAuth({
+    const auth = new SpotifySignIn({
         secretStore: secret.store,
         http,
         accountsOrigin: origin,
@@ -351,8 +350,7 @@ async function main() {
     const redirectUri = parsedParams.redirect_uri;
     const state = parsedParams.state;
     const cbPort = parseUriParams(redirectUri).port;
-    check(redirectUri.startsWith('http://127.0.0.1:') && redirectUri.endsWith('/callback'),
-        'redirect URI uses explicit 127.0.0.1 loopback');
+    equal(redirectUri, REDIRECT_URI, 'sign-in uses the registered fixed Redirect URI');
 
     // Favicon must be ignored and leave callback alive.
     const favResp = await rawLoopbackExchange(cbPort, 'GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n');
@@ -382,10 +380,10 @@ async function main() {
     http.destroy();
 }
 
-// Loopback edge cases: bad state, denial, 413 oversized, 408 timeout, port conflict fallback, cancel
+// Loopback edge cases: bad state, denial, 413 oversized, 408 timeout, busy port, cancel
 {
     // Bad state
-    const cb1 = startLoopbackCallback({expectedState: 'expected_state_0123456', timeoutMs: 2000});
+    const cb1 = startLoopbackCallback({expectedState: 'expected_state_0123456', port: 0, timeoutMs: 2000});
     const cb1Result = cb1.promise.then(() => null, e => e);
     const r1 = await rawLoopbackExchange(cb1.port,
         `GET /callback?code=abc&state=wrong_state_01234567 HTTP/1.1\r\nHost: 127.0.0.1:${cb1.port}\r\n\r\n`);
@@ -394,7 +392,7 @@ async function main() {
     equal(err1?.code, 'bad-state', 'bad state rejects with bad-state');
 
     // User denial
-    const cb2 = startLoopbackCallback({expectedState: 'expected_state_0123456', timeoutMs: 2000});
+    const cb2 = startLoopbackCallback({expectedState: 'expected_state_0123456', port: 0, timeoutMs: 2000});
     const cb2Result = cb2.promise.then(() => null, e => e);
     const r2 = await rawLoopbackExchange(cb2.port,
         `GET /callback?error=access_denied&state=expected_state_0123456 HTTP/1.1\r\nHost: 127.0.0.1:${cb2.port}\r\n\r\n`);
@@ -404,7 +402,9 @@ async function main() {
 
     // Oversized (> 8 KiB) rejected with 413, slow client rejected with 408 without blocking
     // concurrent valid callback, and POST / foreign Host do not consume listener.
-    const cb3 = startLoopbackCallback({expectedState: 'expected_state_0123456', timeoutMs: 2000, readTimeoutMs: 120});
+    const cb3 = startLoopbackCallback({
+        expectedState: 'expected_state_0123456', port: 0, timeoutMs: 2000, readTimeoutMs: 120,
+    });
     const cb3Promise = cb3.promise;
     const hugeHeader = `GET /callback?code=${'x'.repeat(9000)} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n`;
     const r3 = await rawLoopbackExchange(cb3.port, hugeHeader);
@@ -422,20 +422,21 @@ async function main() {
         'concurrent stalled socket does not block valid callback');
     await slowPending;
 
-    // Port conflict falls back cleanly to ephemeral port
+    // A busy port is an error. Falling back to another port would send Spotify
+    // a Redirect URI the user never registered.
     const occupier = new Gio.SocketListener();
     const [, occupiedAddr] = occupier.add_address(
         new Gio.InetSocketAddress({address: Gio.InetAddress.new_loopback(Gio.SocketFamily.IPV4), port: 0}),
         Gio.SocketType.STREAM, Gio.SocketProtocol.TCP, null);
     const occupiedPort = occupiedAddr.get_port();
-    const cb4 = startLoopbackCallback({
-        expectedState: 'expected_state_0123456',
-        preferredPort: occupiedPort,
-        timeoutMs: 2000,
-    });
-    check(cb4.port !== occupiedPort && cb4.port > 0, 'preferred port conflict falls back to ephemeral port');
-    cb4.cancel();
-    await cb4.promise.catch(() => {});
+    let busyErr = null;
+    try {
+        startLoopbackCallback({expectedState: 'expected_state_0123456', port: occupiedPort, timeoutMs: 2000});
+    } catch (e) {
+        busyErr = e;
+    }
+    check(busyErr?.code === 'port-in-use' && busyErr.port === occupiedPort,
+        'a busy callback port fails clearly instead of moving to another port');
     occupier.close();
 }
 
@@ -443,11 +444,12 @@ async function main() {
 {
     const secret = makeFakeSecretBacking();
     const http = createHttpClient({allowedOrigins, timeoutMs: 2000});
-    const auth = new SpotifyAuth({
+    const auth = new SpotifySignIn({
         secretStore: secret.store,
         http,
         accountsOrigin: origin,
         allowedOrigins,
+        port: 0,
         callbackTimeoutMs: 2000,
         openBrowser: () => {},
     });
@@ -475,11 +477,12 @@ async function main() {
         return false;
     };
     const settings = makeSettings({'spotify-client-id': CLIENT_ID, 'spotify-connected': false});
-    const authLocked = new SpotifyAuth({
+    const authLocked = new SpotifySignIn({
         secretStore: secret.store,
         http,
         accountsOrigin: origin,
         allowedOrigins,
+        port: 0,
         callbackTimeoutMs: 2000,
         openBrowser: url => {
             const {params} = parseUriParams(url);
@@ -522,7 +525,7 @@ async function main() {
     const http = createHttpClient({allowedOrigins, timeoutMs: 250, maxBytes: 4096});
     const auth = new SpotifyAuth({
         secretStore: secret.store, http, accountsOrigin: origin, allowedOrigins,
-        callbackTimeoutMs: 2000, now: () => clockNow,
+        now: () => clockNow,
     });
     const client = new SpotifyClient({
         settings, secretStore: secret.store, auth, http, apiOrigin: origin, now: () => clockNow,

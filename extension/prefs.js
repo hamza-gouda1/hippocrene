@@ -327,8 +327,8 @@ export default class HippocrenePreferences extends ExtensionPreferences {
                     spotifySecret = new SpotifySecretStore();
                 }
                 if (!spotifyAuth) {
-                    const {SpotifyAuth} = await import('./lib/spotifyAuth.js');
-                    spotifyAuth = new SpotifyAuth({secretStore: spotifySecret});
+                    const {SpotifySignIn} = await import('./lib/spotifyLogin.js');
+                    spotifyAuth = new SpotifySignIn({secretStore: spotifySecret});
                 }
                 return spotifyAuth;
             } catch (_e) {

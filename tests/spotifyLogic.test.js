@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Hamza Gouda
 
 import {
-    MAX_QUEUE_ITEMS, SPOTIFY_SCOPES, base64UrlEncode, buildAuthorizeUrl,
+    CALLBACK_PORT, MAX_QUEUE_ITEMS, REDIRECT_URI, SPOTIFY_SCOPES, base64UrlEncode, buildAuthorizeUrl,
     extractSpotifyTrack, formatHttpResponse, generateState, generateVerifier,
     isAllowedUrl, isLoopbackRedirectUri, isSpotifyPlayer, isTokenFresh,
     isValidClientId, parseCallbackRequest, parseQueueResponse,
@@ -72,6 +72,11 @@ check(!isAllowedUrl('https://user@api.spotify.com/v1/me'), 'blocks userinfo inje
 check(isLoopbackRedirectUri('http://127.0.0.1:41234/callback'), 'allows IPv4 loopback URI with port');
 check(!isLoopbackRedirectUri('http://localhost:41234/callback'), 'rejects disallowed localhost redirect');
 check(!isLoopbackRedirectUri('http://127.0.0.1:41234/other'), 'rejects wrong loopback path');
+// Spotify's dashboard refuses a loopback address without a port.
+check(!isLoopbackRedirectUri('http://127.0.0.1/callback'), 'rejects a loopback URI without a port');
+equal(REDIRECT_URI, 'http://127.0.0.1:29173/callback', 'the registered Redirect URI is fixed');
+check(CALLBACK_PORT < 32768 && isLoopbackRedirectUri(REDIRECT_URI),
+    'the fixed port is valid and below the ephemeral range');
 
 // Authorize URL builder
 {
