@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-03
+
+### Fixed
+
+- Spotify sign-in now uses the fixed Redirect URI `http://127.0.0.1:29173/callback`. Spotify's dashboard refuses a loopback address without a port, so the address 0.1.1 asked users to register could not be added. If the port is busy, sign-in says so instead of moving to an address Spotify would reject. Preferences shows the address, ready to copy.
+- Sign-in also asks for `user-read-playback-state`, which Spotify lists for reading the queue.
+
+### Changed
+
+- Browser sign-in moved to `spotifyLogin.js`, which only Preferences loads. The Shell no longer imports the callback listener or its synchronous random-number read.
+
 ## [0.1.1] - 2026-12-03
 
 ### Fixed
@@ -31,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional Spotify integration (`SpotifyHost`, `spotifyAuth.js`, `spotifyClient.js`, `spotifySecret.js`): Like button with spark burst and collapsed-by-default `"Up next"` queue drawer using PKCE with loopback callback (`http://127.0.0.1/callback`), async Secret Service (`libsecret`) token storage, and zero loaded modules or background activity when signed out.
 - User-local installer (`install.sh`), uninstaller (`uninstall.sh`), repeatable allowlisted zip packager (`tools/package.sh`), repository hygiene check (`tools/check-repo.sh`), unit tests (`tests/run.sh`), Preferences Broadway smoke test (`tools/qa/test-prefs.sh`), packaging tests (`tests/test-install.sh`), headless GNOME Shell QA harness (`tools/qa/run.sh`), translation template (`po/hippocrene.pot`), and Arabic translation (`po/ar.po`).
 
-[Unreleased]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hamza-gouda1/hippocrene/releases/tag/v0.1.0
