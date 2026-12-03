@@ -7,6 +7,7 @@ export const SPOTIFY_SCOPES = Object.freeze([
     'user-library-read',
     'user-library-modify',
     'user-read-currently-playing',
+    'user-read-playback-state',
 ]);
 export const CALLBACK_PATH = '/callback';
 // Spotify's dashboard rejects a loopback Redirect URI without a port, so sign-in

@@ -77,6 +77,9 @@ check(!isLoopbackRedirectUri('http://127.0.0.1/callback'), 'rejects a loopback U
 equal(REDIRECT_URI, 'http://127.0.0.1:29173/callback', 'the registered Redirect URI is fixed');
 check(CALLBACK_PORT < 32768 && isLoopbackRedirectUri(REDIRECT_URI),
     'the fixed port is valid and below the ephemeral range');
+equal([...SPOTIFY_SCOPES].sort(), ['user-library-modify', 'user-library-read',
+    'user-read-currently-playing', 'user-read-playback-state'],
+'scopes cover Like and the queue, nothing more');
 
 // Authorize URL builder
 {
