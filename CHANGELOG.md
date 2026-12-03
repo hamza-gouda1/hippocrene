@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-03
+
+### Fixed
+
+- The release archive no longer includes `schemas/gschemas.compiled`. GNOME 44 and later compile schemas on install, and extensions.gnome.org rejects 45+ packages that ship them.
+- The Spotify keyring schema is no longer kept at module scope after the extension is disabled.
+
 ## [0.1.0] - 2026-12-02
 
 ### Added
@@ -24,5 +31,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional Spotify integration (`SpotifyHost`, `spotifyAuth.js`, `spotifyClient.js`, `spotifySecret.js`): Like button with spark burst and collapsed-by-default `"Up next"` queue drawer using PKCE with loopback callback (`http://127.0.0.1/callback`), async Secret Service (`libsecret`) token storage, and zero loaded modules or background activity when signed out.
 - User-local installer (`install.sh`), uninstaller (`uninstall.sh`), repeatable allowlisted zip packager (`tools/package.sh`), repository hygiene check (`tools/check-repo.sh`), unit tests (`tests/run.sh`), Preferences Broadway smoke test (`tools/qa/test-prefs.sh`), packaging tests (`tests/test-install.sh`), headless GNOME Shell QA harness (`tools/qa/run.sh`), translation template (`po/hippocrene.pot`), and Arabic translation (`po/ar.po`).
 
-[Unreleased]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hamza-gouda1/hippocrene/releases/tag/v0.1.0
