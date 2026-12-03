@@ -79,5 +79,5 @@ These items cannot be verified in a headless session without user hardware/accou
 2. **Real media players & mixer:** Verify Spotify desktop, Chromium/Brave media controls, `mpv`, games, and Bluetooth/USB output device switching.
 3. **Real music with helper enabled:** Enable *React to sound*, confirm GNOME's microphone privacy indicator appears and clears cleanly on toggle-off, and evaluate `[+4, +10, +16] dB` band responsiveness against real music.
 4. **Live Preferences shortcut recording & Accessibility:** Record/clear a global shortcut with real hardware keys and test Orca screen-reader announcements on seek bar, buttons, and Preferences rows.
-5. **Live Spotify PKCE login:** Enter your own 32-hex Client ID (Development Mode + Premium, `http://127.0.0.1/callback`), test Log in, Like/Unlike, `"Up next"` queue expansion, and Log out.
+5. **Live Spotify PKCE login:** Enter your own 32-hex Client ID (Development Mode + Premium, Redirect URI `http://127.0.0.1:29173/callback`), test Log in, Like/Unlike, `"Up next"` queue expansion, and Log out.
 6. **Lock/unlock, suspend/resume & multi-monitor hotplug:** Confirm clean recovery and 0 fps while locked or suspended.

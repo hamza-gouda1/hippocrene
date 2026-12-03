@@ -87,7 +87,7 @@ Any Spotify keyring tokens can be cleared via **Log out** in Preferences before 
 
 Hippocrene includes **no embedded Spotify Client ID** and only activates Spotify code after you explicitly sign in from Preferences:
 
-1. Create your own app in the Spotify Developer Dashboard and register **`http://127.0.0.1/callback`** as the Redirect URI (exact IPv4 loopback address — not `localhost`).
+1. Create your own app in the Spotify Developer Dashboard and register **`http://127.0.0.1:29173/callback`** as the Redirect URI, exactly as written. Spotify refuses `localhost` and a loopback address without a port. Preferences shows the same address, ready to copy. Sign-in listens on port 29173 only while you sign in; if another program holds that port, Preferences says so.
 2. Copy your **32-character hexadecimal Client ID** into **Preferences -> Spotify -> Client ID** and click **Log in**. (Under Spotify's Development Mode rules, Development Mode apps require Spotify Premium.)
 3. Complete sign-in in your browser. Tokens are exchanged using PKCE (no client secret) and stored solely in your system's Secret Service keyring via `libsecret`.
 
