@@ -2321,9 +2321,14 @@ export class Card extends Emitter {
                     _text(label, label.text, true);
             });
         } else {
+            let text = _('Queue is empty');
+            if (sp?.statusMessage)
+                text = _translateSpotifyStatus(sp.statusMessage);
+            else if (sp?.queueWaiting)
+                text = _('Spotify hasn’t shared this queue yet');
             box.add_child(new St.Label({
                 style_class: 'hippocrene-queue-empty',
-                text: sp?.statusMessage || _('Queue is empty'),
+                text,
                 x_expand: true,
             }));
         }

@@ -7,7 +7,7 @@ import {
     isAllowedUrl, isLoopbackRedirectUri, isSpotifyPlayer, isTokenFresh,
     isValidClientId, parseCallbackRequest, parseQueueResponse,
     parseRetryAfterMs, parseSpotifyError, parseTokenBundle, pickImageUrl, pkceChallenge,
-    serializeTokenBundle, timingSafeEqual,
+    queueCurrentId, serializeTokenBundle, timingSafeEqual,
 } from '../extension/lib/spotifyLogic.js';
 import {check, equal, finish} from './support/check.js';
 
@@ -212,6 +212,24 @@ equal(parseSpotifyError(502, 'not json').code, 'server-error', 'handles non-JSON
     check(isTokenFresh(parsed, 100000), 'fresh before 60s expiry skew');
     check(!isTokenFresh(parsed, 460000), 'stale inside 60s expiry skew');
     equal(parseTokenBundle('{broken'), null, 'rejects broken JSON token bundle');
+}
+
+// queueCurrentId: the track a queue response says is playing
+{
+    const QID = '1111111111111111111111';
+    equal(queueCurrentId({currently_playing: {id: QID, type: 'track'}, queue: []}), QID,
+        'queueCurrentId reads the playing track id');
+    equal(queueCurrentId({currently_playing: null, queue: []}), '', 'queueCurrentId: nothing playing is empty');
+    equal(queueCurrentId({queue: []}), '', 'queueCurrentId: missing currently_playing is empty');
+    equal(queueCurrentId({currently_playing: {id: QID, type: 'episode'}}), '', 'queueCurrentId: episode is empty');
+    equal(queueCurrentId({currently_playing: {id: 'short', type: 'track'}}), '', 'queueCurrentId: short id is empty');
+    equal(queueCurrentId({currently_playing: {id: `${QID}x`, type: 'track'}}), '', 'queueCurrentId: long id is empty');
+    equal(queueCurrentId({currently_playing: {id: '11111111111111111111-!', type: 'track'}}), '',
+        'queueCurrentId: malformed id is empty');
+    equal(queueCurrentId({currently_playing: {id: 7, type: 'track'}}), '', 'queueCurrentId: non-string id is empty');
+    equal(queueCurrentId({currently_playing: 'x'}), '', 'queueCurrentId: non-object item is empty');
+    equal(queueCurrentId(null), '', 'queueCurrentId: null data is empty');
+    equal(queueCurrentId('x'), '', 'queueCurrentId: non-object data is empty');
 }
 
 finish('spotifyLogic');

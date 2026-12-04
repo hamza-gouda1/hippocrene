@@ -410,6 +410,17 @@ export function pickImageUrl(images, want = QUEUE_COVER_PX,
     return best?.url ?? '';
 }
 
+/**
+ * The id of the track a queue response says is playing, or '' when Spotify
+ * reports nothing playing or something that is not a track.
+ */
+export function queueCurrentId(data) {
+    const item = data?.currently_playing;
+    if (!item || typeof item !== 'object' || item.type !== 'track')
+        return '';
+    return typeof item.id === 'string' && /^[A-Za-z0-9]{22}$/.test(item.id) ? item.id : '';
+}
+
 export function parseQueueResponse(data, maxItems = MAX_QUEUE_ITEMS,
     imageOrigins = [SPOTIFY_IMAGE_ORIGIN]) {
     if (!data || typeof data !== 'object' || !Array.isArray(data.queue))

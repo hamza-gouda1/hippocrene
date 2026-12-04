@@ -93,7 +93,9 @@ export default async function ({wait, shot}) {
             }));
             msg.set_status(200, null);
             msg.set_response('application/json', Soup.MemoryUse.COPY,
-                new TextEncoder().encode(JSON.stringify({queue})));
+                new TextEncoder().encode(JSON.stringify({
+                    currently_playing: {id: '1111111111111111111111', type: 'track'}, queue,
+                })));
             return;
         }
         msg.set_status(404, null);

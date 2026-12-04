@@ -2,16 +2,22 @@
 // Copyright (C) 2026 Hamza Gouda
 
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 
 import {
     MAX_LIKE_CACHE, MAX_QUEUE_ITEMS, QUEUE_COVER_PX, SPOTIFY_API_ORIGIN, SPOTIFY_IMAGE_ORIGIN,
     extractSpotifyTrack, isSpotifyPlayer, isTokenFresh, isValidClientId,
-    parseQueueResponse, parseRetryAfterMs, parseSpotifyError,
+    parseQueueResponse, parseRetryAfterMs, parseSpotifyError, queueCurrentId,
 } from './spotifyLogic.js';
 
 // Spotify's covers come at 64, 300 and 640 px. Up to 300 px they decode in the
 // Shell in well under a millisecond, cheaper than starting a thumbnailer.
 const QUEUE_INLINE_PIXELS = 320 * 320;
+
+// Spotify's servers learn of a new track or a freshly started app a moment
+// after the player does. Until then the queue comes back for the wrong track,
+// or empty, so it is asked for again after these delays.
+const QUEUE_RETRY_MS = Object.freeze([1000, 2000, 4000]);
 
 /**
  * Runtime Spotify client for the Shell card. Performs zero network requests,
@@ -27,6 +33,7 @@ export class SpotifyClient {
         apiOrigin = SPOTIFY_API_ORIGIN,
         imageOrigins = [SPOTIFY_IMAGE_ORIGIN],
         artwork = null,
+        queueRetryMs = QUEUE_RETRY_MS,
         now = () => Date.now(),
     } = {}) {
         this._settings = settings;
@@ -42,6 +49,8 @@ export class SpotifyClient {
         this._ownsCoverArtwork = !artwork;
         this._covers = new Map();
         this._coverGen = 0;
+        this._queueRetryMs = queueRetryMs;
+        this._queueRetryId = 0;
         this._now = now;
 
         this._listeners = new Map();
@@ -57,6 +66,7 @@ export class SpotifyClient {
         this._likeLoading = false;
         this._queue = [];
         this._queueLoading = false;
+        this._queueWaiting = false;
         this._statusMessage = '';
         this._sessionExpired = false;
         this._burst = false;
@@ -138,6 +148,11 @@ export class SpotifyClient {
 
     get queueLoading() {
         return this._queueLoading;
+    }
+
+    /** True when Spotify reported nothing playing and an empty queue. */
+    get queueWaiting() {
+        return this._queueWaiting;
     }
 
     get statusMessage() {
@@ -233,6 +248,7 @@ export class SpotifyClient {
         this._statusMessage = '';
         this._cancelRequests();
         this._queue = [];
+        this._queueWaiting = false;
         this._liked = next && this._likeCache.has(next.id) ? this._likeCache.get(next.id) : null;
         this._emit('changed');
         if (this._cardOpen && this.available) {
@@ -364,11 +380,12 @@ export class SpotifyClient {
         }
     }
 
-    async _fetchQueue() {
+    async _fetchQueue(attempt = 0) {
         if (!this._cardOpen || !this._queueOpen || !this.available || !this._track)
             return;
         const target = this._track;
         const gen = ++this._queueGen;
+        this._clearQueueRetry();
         this._queueCancel?.cancel();
         const cancel = new Gio.Cancellable();
         this._queueCancel = cancel;
@@ -399,7 +416,21 @@ export class SpotifyClient {
                 this._emit('changed');
                 return;
             }
+            const currentId = queueCurrentId(data);
+            const retryMs = this._queueRetryMs[attempt];
+            if (currentId !== target.id && retryMs !== undefined) {
+                this._queueRetryId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, retryMs, () => {
+                    this._queueRetryId = 0;
+                    if (gen === this._queueGen)
+                        this._fetchQueue(attempt + 1);
+                    return GLib.SOURCE_REMOVE;
+                });
+                return;
+            }
+            // A track Spotify relinked for this market keeps a different id,
+            // so after the last try any queue it gave is shown.
             this._queue = parseQueueResponse(data, MAX_QUEUE_ITEMS, this._imageOrigins);
+            this._queueWaiting = currentId === '' && this._queue.length === 0;
             this._queueLoading = false;
             this._emit('changed');
             this._loadQueueCovers();
@@ -627,8 +658,16 @@ export class SpotifyClient {
             this._covers.clear();
     }
 
+    _clearQueueRetry() {
+        if (this._queueRetryId) {
+            GLib.Source.remove(this._queueRetryId);
+            this._queueRetryId = 0;
+        }
+    }
+
     _cancelQueue() {
         this._queueGen++;
+        this._clearQueueRetry();
         this._coverGen++;
         this._queueCancel?.cancel();
         this._queueCancel = null;
@@ -644,6 +683,7 @@ export class SpotifyClient {
         this._cancelRequests();
         this._liked = null;
         this._queue = [];
+        this._queueWaiting = false;
         this._statusMessage = '';
         this._burst = false;
         this._releaseCovers(true);

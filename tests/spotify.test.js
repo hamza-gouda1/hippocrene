@@ -542,7 +542,7 @@ async function main() {
     };
     const client = new SpotifyClient({
         settings, secretStore: secret.store, auth, http, apiOrigin: origin, now: () => clockNow,
-        imageOrigins: ['https://img.test'], artwork: fakeArtwork,
+        imageOrigins: ['https://img.test'], artwork: fakeArtwork, queueRetryMs: [30, 30, 30],
     });
     const coverEvents = [];
     client.connect('queue-cover', (_c, url) => coverEvents.push(url));
@@ -551,6 +551,8 @@ async function main() {
     let containsResp = [false];
     let likeStatus = 200;
     let queueMode = 'ok';
+    const ID1 = '1111111111111111111111';
+    const ID2 = '2222222222222222222222';
 
     customHandler = (srv, msg, path, _query) => {
         if (path === '/v1/me/library/contains') {
@@ -573,7 +575,9 @@ async function main() {
                 }));
                 msg.set_status(200, null);
                 msg.set_response('application/json', Soup.MemoryUse.COPY,
-                    new TextEncoder().encode(JSON.stringify({queue})));
+                    new TextEncoder().encode(JSON.stringify({
+                        currently_playing: {id: ID1, type: 'track'}, queue,
+                    })));
             } else if (queueMode === 'bad-json') {
                 msg.set_status(200, null);
                 msg.set_response('application/json', Soup.MemoryUse.COPY, new TextEncoder().encode('{bad'));
@@ -690,6 +694,113 @@ async function main() {
     }
     equal(evilRequests.length, 0, 'blocked 302 redirect never leaks Authorization to other host');
 
+    // Spotify's servers lag the player: the queue is asked for again until it
+    // reports the playing track, and "empty" is never shown meanwhile.
+    {
+        const ID7 = '7777777777777777777777';
+        const ID8 = '8888888888888888888888';
+        const queueReqs = () => requests.filter(r => r.path === '/v1/me/player/queue').length;
+        const item = (id, n) => ({id, uri: `spotify:track:${id}`, type: 'track', name: n, artists: [{name: 'B'}]});
+        const NEXT = [item('n000000000000000000001', 'Up A'), item('n000000000000000000002', 'Up B')];
+        let responder = () => ({});
+        const mainHandler = customHandler;
+        customHandler = (srv, msg, path, q, rec) => {
+            if (path !== '/v1/me/player/queue')
+                return mainHandler(srv, msg, path, q, rec);
+            msg.set_status(200, null);
+            msg.set_response('application/json', Soup.MemoryUse.COPY,
+                new TextEncoder().encode(JSON.stringify(responder(queueReqs()))));
+            return true;
+        };
+        const reopen = () => {
+            client.setQueueOpen(false);
+            client.setQueueOpen(true);
+        };
+        const TRACK7 = {trackId: `/com/spotify/track/${ID7}`, title: 'Lag', artist: 'Test'};
+        const TRACK8 = {trackId: `/com/spotify/track/${ID8}`, title: 'Lag 2', artist: 'Test'};
+        client.setTrack(SPOTIFY_PLAYER, TRACK7);
+        client.setQueueOpen(false);
+
+        // a. wrong track, then null, then the right track
+        requests.length = 0;
+        const seen = [];
+        responder = n => {
+            if (n === 1)
+                return {currently_playing: {id: ID8, type: 'track'}, queue: [item('o000000000000000000001', 'Old')]};
+            if (n === 2)
+                return {currently_playing: null, queue: []};
+            return {currently_playing: {id: ID7, type: 'track'}, queue: NEXT};
+        };
+        const seenId = client.connect('changed', () => seen.push([client.queueLoading, client.queue.length]));
+        reopen();
+        check(client.queueLoading, 'lagging queue: loading while the first reply is awaited');
+        await until(() => !client.queueLoading);
+        equal(queueReqs(), 3, 'lagging queue: refetched until the playing track appears');
+        equal(client.queue.map(r => r.title ?? r.name), ['Up A', 'Up B'], 'lagging queue: ends with the right queue');
+        check(!client.queueWaiting && client.statusMessage === '', 'lagging queue: not waiting once it arrives');
+        check(!seen.some(([loading, n]) => !loading && n === 0), 'lagging queue: never exposes an empty queue');
+        client.disconnect(seenId);
+
+        // b. nothing playing, empty queue every time
+        requests.length = 0;
+        responder = () => ({currently_playing: null, queue: []});
+        reopen();
+        await until(() => !client.queueLoading, 1500);
+        equal(queueReqs(), 4, 'waiting queue: one fetch plus every retry');
+        check(client.queue.length === 0 && client.queueWaiting && client.statusMessage === '',
+            'waiting queue: empty and marked waiting after the retries');
+
+        // c. relinked track: id never matches, queue is not empty
+        requests.length = 0;
+        responder = () => ({currently_playing: {id: ID8, type: 'track'}, queue: NEXT});
+        reopen();
+        await until(() => !client.queueLoading, 1500);
+        equal(queueReqs(), 4, 'relinked queue: retries before giving up');
+        check(client.queue.length === 2 && !client.queueWaiting, 'relinked queue: shown, not waiting');
+
+        // d. closing the queue, closing the card and destroy cancel a pending retry
+        const slow = new SpotifyClient({
+            settings, secretStore: secret.store, auth, http, apiOrigin: origin, now: () => clockNow,
+            imageOrigins: ['https://img.test'], artwork: fakeArtwork, queueRetryMs: [60, 60, 60],
+        });
+        const pending = async (c, label, cancelIt) => {
+            requests.length = 0;
+            responder = () => ({currently_playing: null, queue: []});
+            c.setTrack(SPOTIFY_PLAYER, TRACK7);
+            c.setCardOpen(true);
+            c.setQueueOpen(true);
+            await until(() => queueReqs() === 1 && c._queueRetryId !== 0);
+            check(c.queueLoading, `${label}: loading while a retry is pending`);
+            cancelIt(c);
+            await sleep(200);
+            equal(queueReqs(), 1, `${label}: no queue request after cancelling`);
+        };
+        await pending(slow, 'closing the queue', c => c.setQueueOpen(false));
+        await pending(slow, 'closing the card', c => c.setCardOpen(false));
+        await pending(slow, 'destroy', c => c.destroy());
+
+        // e. a track change during a retry resets waiting and targets the new track
+        requests.length = 0;
+        responder = () => ({currently_playing: null, queue: []});
+        client.setTrack(SPOTIFY_PLAYER, TRACK7);
+        reopen();
+        await until(() => !client.queueLoading, 1500);
+        check(client.queueWaiting, 'track change: waiting before the change');
+        requests.length = 0;
+        responder = n => (n === 1
+            ? {currently_playing: {id: ID7, type: 'track'}, queue: []}
+            : {currently_playing: {id: ID8, type: 'track'}, queue: NEXT});
+        reopen();
+        await until(() => queueReqs() === 1);
+        client.setTrack(SPOTIFY_PLAYER, TRACK8);
+        check(!client.queueWaiting && client.queue.length === 0, 'track change: waiting reset');
+        await until(() => !client.queueLoading && client.queue.length === 2, 1500);
+        check(!client.queueWaiting && client.queue.length === 2, 'track change: new queue fetched for the new track');
+        client.setQueueOpen(false);
+        client.setTrack(SPOTIFY_PLAYER, TRACK1);
+        customHandler = mainHandler;
+    }
+
     // Stale reply dropped when track switches mid-request
     containsResp = [true];
     let heldMsg = null;
@@ -715,6 +826,7 @@ async function main() {
     // Concurrent 401 refresh race + rotation + non-rotation
     customHandler = origHandler;
     let refreshCount = 0;
+    let raceTrackId = '';
     let apiTokenNeeded = 'tok_refreshed_1';
     let rotatedToken = 'ref_2';
     requests.length = 0;
@@ -743,13 +855,15 @@ async function main() {
         }
         if (path === '/v1/me/player/queue') {
             msg.set_status(200, null);
-            msg.set_response('application/json', Soup.MemoryUse.COPY, new TextEncoder().encode('{"queue":[]}'));
+            msg.set_response('application/json', Soup.MemoryUse.COPY, new TextEncoder().encode(
+                JSON.stringify({currently_playing: {id: raceTrackId, type: 'track'}, queue: []})));
             return true;
         }
         return false;
     };
 
     const TRACK3 = {trackId: '/com/spotify/track/3333333333333333333333', title: 'Race', artist: 'Test'};
+    raceTrackId = '3333333333333333333333';
     client.setQueueOpen(true);
     client.setTrack(SPOTIFY_PLAYER, TRACK3);
     await until(() => !client.likeLoading && !client.queueLoading && refreshCount >= 1);
@@ -760,6 +874,7 @@ async function main() {
     rotatedToken = '';
     apiTokenNeeded = 'tok_refreshed_2';
     const TRACK4 = {trackId: '/com/spotify/track/4444444444444444444444', title: 'NoRotate', artist: 'Test'};
+    raceTrackId = '4444444444444444444444';
     client.setTrack(SPOTIFY_PLAYER, TRACK4);
     await until(() => !client.likeLoading && !client.queueLoading && JSON.parse(secret.getRaw()).accessToken === 'tok_refreshed_2');
     check(JSON.parse(secret.getRaw()).refreshToken === 'ref_2', 'non-rotating refresh preserves existing refresh token');
