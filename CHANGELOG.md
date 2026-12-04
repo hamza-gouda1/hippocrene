@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-04
+
 ### Fixed
 
 - The Spotify "Up next" queue could say "Queue is empty" while Spotify's app showed a full queue. Right after Spotify starts or a track changes, Spotify's servers can still report the previous track or nothing playing, and the queue was asked for only once. The queue is now asked for again after 1, 2 and 4 seconds until Spotify reports the track that is playing. Spotify also reports nothing playing while it stays paused. The drawer then says Spotify hasn't shared the queue yet, instead of calling it empty, and loads it when playback resumes.
@@ -56,7 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional Spotify integration (`SpotifyHost`, `spotifyAuth.js`, `spotifyClient.js`, `spotifySecret.js`): Like button with spark burst and collapsed-by-default `"Up next"` queue drawer using PKCE with loopback callback (`http://127.0.0.1/callback`), async Secret Service (`libsecret`) token storage, and zero loaded modules or background activity when signed out.
 - User-local installer (`install.sh`), uninstaller (`uninstall.sh`), repeatable allowlisted zip packager (`tools/package.sh`), repository hygiene check (`tools/check-repo.sh`), unit tests (`tests/run.sh`), Preferences Broadway smoke test (`tools/qa/test-prefs.sh`), packaging tests (`tests/test-install.sh`), headless GNOME Shell QA harness (`tools/qa/run.sh`), translation template (`po/hippocrene.pot`), and Arabic translation (`po/ar.po`).
 
-[Unreleased]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.0...v0.1.1
