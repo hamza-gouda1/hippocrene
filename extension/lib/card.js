@@ -17,6 +17,7 @@ import {Emitter, detachable} from './signals.js';
 
 import {canActivateApp, resolveApp} from './appLaunchLogic.js';
 import {outputIconCandidates} from './mixerLogic.js';
+import {ImageMeltEffect, cropTo, textureFor} from './cover.js';
 import {DEFAULT_PALETTE} from './palette.js';
 import {
     COVER_CLICK_SLOP, FramePacer, clamp, coverTilt, easeOutExpo,
@@ -47,6 +48,9 @@ const ICON_FALLBACK = 'audio-x-generic-symbolic';
 
 const _animated = () => St.Settings.get().enable_animations;
 const _scale = () => St.ThemeContext.get_for_stage(global.stage).scale_factor;
+// Matches .hippocrene-queue-cover in stylesheet.css.
+const QUEUE_COVER_SIZE = 32;
+const QUEUE_COVER_RADIUS = 9;
 
 function _volumeIcon(volume, muted) {
     if (muted || !volume)
@@ -387,6 +391,10 @@ export class Card extends Emitter {
         this._queueOpen = false;
         this._queueAnimating = false;
         this._queueDrawerToken = 0;
+        // Cover slots of the rows on show, by image URL, so a cover that
+        // arrives fills its rows without rebuilding the list.
+        this._queueSlots = new Map();
+        this._queueTextures = new WeakMap();
         this._burstSig = '';
         this._rows = new Map();
         this._outputRows = new Map();
@@ -1863,19 +1871,30 @@ export class Card extends Emitter {
     setSpotify(spotify, HeartIconClass = null) {
         if (this._destroyed)
             return;
-        if (this._spotifyLink) {
-            this._spotifyLink[2]?.detach();
-            this._spotifyLink[0].disconnect(this._spotifyLink[1]);
-            this._spotifyLink = null;
-        }
+        this._unlinkSpotify();
         this._spotify = spotify ?? null;
         if (HeartIconClass)
             this._HeartIcon = HeartIconClass;
         if (this._spotify) {
             const onSpotify = detachable(this, '_onSpotify');
-            this._spotifyLink = [this._spotify, this._spotify.connect('changed', onSpotify), onSpotify];
+            const onCover = detachable(this, '_onQueueCover');
+            this._spotifyLink = [this._spotify, [
+                [this._spotify.connect('changed', onSpotify), onSpotify],
+                [this._spotify.connect('queue-cover', onCover), onCover],
+            ]];
         }
         this._syncSpotify();
+    }
+
+    _unlinkSpotify() {
+        if (!this._spotifyLink)
+            return;
+        const [spotify, links] = this._spotifyLink;
+        this._spotifyLink = null;
+        for (const [id, fn] of links) {
+            fn.detach();
+            spotify.disconnect(id);
+        }
     }
 
     _ensureSpotifyUi() {
@@ -2247,6 +2266,7 @@ export class Card extends Emitter {
         this._queueDrawer.hide();
         this._queueDrawer.set_height(-1);
         this._queueBox.destroy_all_children();
+        this._queueSlots.clear();
         this._emitResized();
     }
 
@@ -2255,6 +2275,7 @@ export class Card extends Emitter {
             return;
         const box = this._queueBox;
         box.destroy_all_children();
+        this._queueSlots.clear();
         const sp = this._spotify;
         const items = sp?.queue ?? [];
         if (sp?.queueLoading && items.length === 0) {
@@ -2265,11 +2286,7 @@ export class Card extends Emitter {
             }));
         } else if (items.length > 0) {
             items.forEach((item, i) => {
-                const idx = new St.Label({
-                    style_class: 'hippocrene-queue-index',
-                    text: `${i + 1}`,
-                    y_align: Clutter.ActorAlign.CENTER,
-                });
+                const cover = this._queueCoverSlot(item, i);
                 const title = new St.Label({
                     style_class: 'hippocrene-queue-title',
                     x_expand: true,
@@ -2291,7 +2308,7 @@ export class Card extends Emitter {
                     _text(sub, item.subtitle, true);
                     col.add_child(sub);
                 }
-                box.add_child(_box({style_class: 'hippocrene-queue-row', x_expand: true}, [idx, col]));
+                box.add_child(_box({style_class: 'hippocrene-queue-row', x_expand: true}, [cover, col]));
             });
         } else {
             box.add_child(new St.Label({
@@ -2315,6 +2332,79 @@ export class Card extends Emitter {
             this._queueDrawer.set_height(-1);
         }
         this._emitResized();
+    }
+
+    // A rounded square with the row's number, which the cover replaces once it
+    // has loaded.
+    _queueCoverSlot(item, index) {
+        const slot = new St.Bin({
+            style_class: 'hippocrene-queue-cover',
+            y_align: Clutter.ActorAlign.CENTER,
+            child: new St.Label({
+                style_class: 'hippocrene-queue-index',
+                text: `${index + 1}`,
+                x_align: Clutter.ActorAlign.CENTER,
+                y_align: Clutter.ActorAlign.CENTER,
+            }),
+        });
+        if (!item.image)
+            return slot;
+        const pixbuf = this._spotify?.queueCover?.(item.image);
+        if (pixbuf) {
+            this._fillQueueCover(slot, pixbuf, false);
+        } else {
+            const slots = this._queueSlots.get(item.image);
+            if (slots)
+                slots.push(slot);
+            else
+                this._queueSlots.set(item.image, [slot]);
+        }
+        return slot;
+    }
+
+    _onQueueCover(_spotify, url) {
+        const slots = this._queueSlots.get(url);
+        if (this._destroyed || !slots)
+            return;
+        this._queueSlots.delete(url);
+        const pixbuf = this._spotify?.queueCover?.(url);
+        if (!pixbuf)
+            return;
+        for (const slot of slots)
+            this._fillQueueCover(slot, pixbuf, this._shown);
+    }
+
+    _fillQueueCover(slot, pixbuf, fade) {
+        let texture = this._queueTextures.get(pixbuf);
+        try {
+            if (!texture) {
+                texture = textureFor(cropTo(pixbuf, 1));
+                this._queueTextures.set(pixbuf, texture);
+            }
+        } catch (_e) {
+            return;
+        }
+        // The slot's CSS size is in logical pixels; the shader works in
+        // physical ones.
+        const s = _scale();
+        const image = new St.Widget({x_expand: true, y_expand: true});
+        const effect = new ImageMeltEffect(texture);
+        effect.setParams({
+            width: QUEUE_COVER_SIZE * s,
+            height: QUEUE_COVER_SIZE * s,
+            radius: QUEUE_COVER_RADIUS * s,
+            progress: 1,
+            direction: 1,
+            incoming: 1,
+            gain: 1,
+        });
+        image.add_effect(effect);
+        slot.get_child()?.destroy();
+        slot.set_child(image);
+        if (fade && _animated()) {
+            image.opacity = 0;
+            image.ease({opacity: 255, duration: 180, mode: Clutter.AnimationMode.EASE_OUT_QUAD});
+        }
     }
 
     _emitResized() {
@@ -2769,11 +2859,8 @@ export class Card extends Emitter {
             this._mixerLink[0].disconnect(this._mixerLink[1]);
             this._mixerLink = null;
         }
-        if (this._spotifyLink) {
-            this._spotifyLink[2]?.detach();
-            this._spotifyLink[0].disconnect(this._spotifyLink[1]);
-            this._spotifyLink = null;
-        }
+        this._unlinkSpotify();
+        this._queueSlots.clear();
         St.Settings.get().disconnectObject(this);
         St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
         if (alive) {

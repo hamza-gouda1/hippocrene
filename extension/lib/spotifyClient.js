@@ -4,10 +4,14 @@
 import Gio from 'gi://Gio';
 
 import {
-    MAX_LIKE_CACHE, MAX_QUEUE_ITEMS, SPOTIFY_API_ORIGIN,
+    MAX_LIKE_CACHE, MAX_QUEUE_ITEMS, QUEUE_COVER_PX, SPOTIFY_API_ORIGIN, SPOTIFY_IMAGE_ORIGIN,
     extractSpotifyTrack, isSpotifyPlayer, isTokenFresh, isValidClientId,
     parseQueueResponse, parseRetryAfterMs, parseSpotifyError,
 } from './spotifyLogic.js';
+
+// Spotify's covers come at 64, 300 and 640 px. Up to 300 px they decode in the
+// Shell in well under a millisecond, cheaper than starting a thumbnailer.
+const QUEUE_INLINE_PIXELS = 320 * 320;
 
 /**
  * Runtime Spotify client for the Shell card. Performs zero network requests,
@@ -21,6 +25,8 @@ export class SpotifyClient {
         auth = null,
         http = null,
         apiOrigin = SPOTIFY_API_ORIGIN,
+        imageOrigins = [SPOTIFY_IMAGE_ORIGIN],
+        artwork = null,
         now = () => Date.now(),
     } = {}) {
         this._settings = settings;
@@ -29,6 +35,13 @@ export class SpotifyClient {
         this._auth = auth;
         this._http = http;
         this._apiOrigin = String(apiOrigin).replace(/\/+$/, '');
+        this._imageOrigins = imageOrigins;
+        // Queue covers load only while the queue is open, through a loader that
+        // is dropped when it closes. Decoded covers stay until the card closes.
+        this._coverArtwork = artwork;
+        this._ownsCoverArtwork = !artwork;
+        this._covers = new Map();
+        this._coverGen = 0;
         this._now = now;
 
         this._listeners = new Map();
@@ -118,6 +131,11 @@ export class SpotifyClient {
         return this._queueOpen;
     }
 
+    /** The decoded cover for a queue item's `image` URL, once it has loaded. */
+    queueCover(url) {
+        return this._covers.get(url) ?? null;
+    }
+
     get queueLoading() {
         return this._queueLoading;
     }
@@ -176,6 +194,7 @@ export class SpotifyClient {
         if (!nextOpen) {
             this._queueOpen = false;
             this._cancelRequests();
+            this._releaseCovers(true);
             this._emit('changed');
             return;
         }
@@ -193,6 +212,7 @@ export class SpotifyClient {
         this._queueOpen = nextOpen;
         if (!nextOpen) {
             this._cancelQueue();
+            this._releaseCovers(false);
             this._emit('changed');
             return;
         }
@@ -379,9 +399,10 @@ export class SpotifyClient {
                 this._emit('changed');
                 return;
             }
-            this._queue = parseQueueResponse(data, MAX_QUEUE_ITEMS);
+            this._queue = parseQueueResponse(data, MAX_QUEUE_ITEMS, this._imageOrigins);
             this._queueLoading = false;
             this._emit('changed');
+            this._loadQueueCovers();
         } catch (e) {
             if (e?.code === 'cancelled' || cancel.is_cancelled())
                 return;
@@ -557,8 +578,58 @@ export class SpotifyClient {
         this._likeLoading = false;
     }
 
+    // One cover at a time, each about 12 KB once decoded. A newer queue, a
+    // closed queue or a closed card stops the loop.
+    async _loadQueueCovers() {
+        const gen = ++this._coverGen;
+        const wanted = new Set(this._queue.map(item => item.image).filter(Boolean));
+        for (const url of [...this._covers.keys()]) {
+            if (!wanted.has(url))
+                this._covers.delete(url);
+        }
+        const missing = [...wanted].filter(url => !this._covers.has(url));
+        if (missing.length === 0)
+            return;
+        const current = () => gen === this._coverGen && this._queueOpen && !this._destroyed;
+        if (!this._coverArtwork) {
+            let Artwork;
+            try {
+                ({Artwork} = await import('./artwork.js'));
+            } catch (_e) {
+                return;
+            }
+            if (!current())
+                return;
+            this._coverArtwork ??= new Artwork({
+                inlinePixels: QUEUE_INLINE_PIXELS,
+                palette: false,
+                cacheLimit: 0,
+            });
+        }
+        for (const url of missing) {
+            const result = await this._coverArtwork.load(url, QUEUE_COVER_PX);
+            if (!current())
+                return;
+            if (result?.pixbuf) {
+                this._covers.set(url, result.pixbuf);
+                this._emit('queue-cover', url);
+            }
+        }
+    }
+
+    _releaseCovers(clear) {
+        this._coverGen++;
+        if (this._ownsCoverArtwork) {
+            this._coverArtwork?.destroy();
+            this._coverArtwork = null;
+        }
+        if (clear)
+            this._covers.clear();
+    }
+
     _cancelQueue() {
         this._queueGen++;
+        this._coverGen++;
         this._queueCancel?.cancel();
         this._queueCancel = null;
         this._queueLoading = false;
@@ -575,6 +646,7 @@ export class SpotifyClient {
         this._queue = [];
         this._statusMessage = '';
         this._burst = false;
+        this._releaseCovers(true);
     }
 
     _wipeSession() {

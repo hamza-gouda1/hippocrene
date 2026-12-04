@@ -3,6 +3,10 @@
 
 export const SPOTIFY_ACCOUNTS_ORIGIN = 'https://accounts.spotify.com';
 export const SPOTIFY_API_ORIGIN = 'https://api.spotify.com';
+// Spotify serves album and show art from this host only.
+export const SPOTIFY_IMAGE_ORIGIN = 'https://i.scdn.co';
+// Queue covers show at 32 px, so 64 px stays sharp at a scale of 2.
+export const QUEUE_COVER_PX = 64;
 export const SPOTIFY_SCOPES = Object.freeze([
     'user-library-read',
     'user-library-modify',
@@ -382,7 +386,32 @@ export function parseSpotifyError(status, bodyText) {
     };
 }
 
-export function parseQueueResponse(data, maxItems = MAX_QUEUE_ITEMS) {
+/**
+ * The URL of the smallest image at least `want` pixels wide, else the largest,
+ * from a Spotify `images` array. Only URLs on an allowed origin count, by
+ * default Spotify's HTTPS image host.
+ */
+export function pickImageUrl(images, want = QUEUE_COVER_PX,
+    allowedOrigins = [SPOTIFY_IMAGE_ORIGIN]) {
+    if (!Array.isArray(images))
+        return '';
+    let best = null;
+    for (const image of images) {
+        const url = typeof image?.url === 'string' ? image.url : '';
+        if (!url || url.length > 512 || !isAllowedUrl(url, allowedOrigins))
+            continue;
+        const width = Number.isFinite(image.width) && image.width > 0 ? image.width : 0;
+        const fits = width >= want;
+        if (!best ||
+            (fits && (!best.fits || width < best.width)) ||
+            (!fits && !best.fits && width > best.width))
+            best = {url, width, fits};
+    }
+    return best?.url ?? '';
+}
+
+export function parseQueueResponse(data, maxItems = MAX_QUEUE_ITEMS,
+    imageOrigins = [SPOTIFY_IMAGE_ORIGIN]) {
     if (!data || typeof data !== 'object' || !Array.isArray(data.queue))
         return [];
     const limit = Number.isInteger(maxItems) && maxItems > 0 ? Math.min(maxItems, 50) : MAX_QUEUE_ITEMS;
@@ -407,7 +436,9 @@ export function parseQueueResponse(data, maxItems = MAX_QUEUE_ITEMS) {
         } else if (kind === 'episode' && item.show && typeof item.show.name === 'string') {
             subtitle = _clip(item.show.name, 200);
         }
-        out.push({id, uri, kind, title, subtitle});
+        const images = kind === 'track' ? item.album?.images : (item.images ?? item.show?.images);
+        const image = pickImageUrl(images, QUEUE_COVER_PX, imageOrigins);
+        out.push({id, uri, kind, title, subtitle, image});
     }
     return out;
 }

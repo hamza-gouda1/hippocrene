@@ -6,7 +6,7 @@ import {
     extractSpotifyTrack, formatHttpResponse, generateState, generateVerifier,
     isAllowedUrl, isLoopbackRedirectUri, isSpotifyPlayer, isTokenFresh,
     isValidClientId, parseCallbackRequest, parseQueueResponse,
-    parseRetryAfterMs, parseSpotifyError, parseTokenBundle, pkceChallenge,
+    parseRetryAfterMs, parseSpotifyError, parseTokenBundle, pickImageUrl, pkceChallenge,
     serializeTokenBundle, timingSafeEqual,
 } from '../extension/lib/spotifyLogic.js';
 import {check, equal, finish} from './support/check.js';
@@ -160,12 +160,44 @@ equal(parseSpotifyError(502, 'not json').code, 'server-error', 'handles non-JSON
         kind: 'track',
         title: 'Song 0',
         subtitle: 'Artist A, Artist B',
+        image: '',
     }, 'formats track queue item cleanly');
     const ep = parseQueueResponse({
         queue: [{id: 'ep1', uri: 'spotify:episode:ep1', type: 'episode', name: 'Ep 1', show: {name: 'Show'}}],
     });
-    equal(ep[0], {id: 'ep1', uri: 'spotify:episode:ep1', kind: 'episode', title: 'Ep 1', subtitle: 'Show'},
+    equal(ep[0], {id: 'ep1', uri: 'spotify:episode:ep1', kind: 'episode', title: 'Ep 1', subtitle: 'Show', image: ''},
         'formats episode queue item cleanly');
+}
+
+// Queue covers: the smallest image that is still sharp, from Spotify's image host only.
+{
+    const img = (width, id = width) => ({url: `https://i.scdn.co/image/${id}`, width, height: width});
+    equal(pickImageUrl([img(640), img(300), img(64)]), 'https://i.scdn.co/image/64',
+        'picks the 64 px cover from the usual three sizes');
+    equal(pickImageUrl([img(640), img(300)]), 'https://i.scdn.co/image/300',
+        'picks the smallest cover that is still at least 64 px');
+    equal(pickImageUrl([img(32), img(48)]), 'https://i.scdn.co/image/48',
+        'falls back to the largest cover when all are small');
+    equal(pickImageUrl([{url: 'https://i.scdn.co/image/x'}]), 'https://i.scdn.co/image/x',
+        'accepts a cover without a stated width');
+    equal(pickImageUrl([{url: 'http://i.scdn.co/image/a', width: 64},
+        {url: 'https://evil.example/a', width: 64},
+        {url: 'https://i.scdn.co.evil.example/a', width: 64},
+        {url: 'file:///etc/passwd', width: 64},
+        {url: `https://i.scdn.co/${'a'.repeat(600)}`, width: 64}]), '',
+    'refuses plain HTTP, other hosts, files and overlong URLs');
+    equal(pickImageUrl(null), '', 'handles a missing images array');
+    equal(pickImageUrl([img(64)], 64, ['http://127.0.0.1:8080']), '',
+        'only the given origins are allowed');
+
+    const [track, episode, show] = parseQueueResponse({queue: [
+        {id: 't', uri: 'spotify:track:t', type: 'track', name: 'T', album: {images: [img(640), img(64)]}},
+        {id: 'e', uri: 'spotify:episode:e', type: 'episode', name: 'E', images: [img(300)]},
+        {id: 's', uri: 'spotify:episode:s', type: 'episode', name: 'S', show: {name: 'Show', images: [img(64, 'show')]}},
+    ]});
+    equal([track.image, episode.image, show.image], ['https://i.scdn.co/image/64',
+        'https://i.scdn.co/image/300', 'https://i.scdn.co/image/show'],
+    'tracks use album art and episodes their own or their show art');
 }
 
 {

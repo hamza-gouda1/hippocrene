@@ -286,13 +286,19 @@
 .hippocrene-queue-row {
     spacing: 10px;
     min-height: 36px;
-    padding: 4px 10px;
+    padding: 3px 10px 3px 3px;
     border-radius: 12px;
     background-color: rgba(0, 0, 0, 0.22);
 }
 
+.hippocrene-queue-cover {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
 .hippocrene-queue-index {
-    min-width: 18px;
     font-size: 12px;
     font-feature-settings: "tnum";
     color: #f2f0f0;

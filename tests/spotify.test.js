@@ -527,9 +527,25 @@ async function main() {
         secretStore: secret.store, http, accountsOrigin: origin, allowedOrigins,
         now: () => clockNow,
     });
+    // Stands in for Artwork: records each cover load, and can hold one open.
+    const coverLoads = [];
+    let holdCovers = null;
+    const fakeArtwork = {
+        load(url, size) {
+            coverLoads.push({url, size});
+            const result = {pixbuf: {url}};
+            if (!holdCovers)
+                return Promise.resolve(result);
+            return new Promise(resolve => holdCovers.push(() => resolve(result)));
+        },
+        destroy() {},
+    };
     const client = new SpotifyClient({
         settings, secretStore: secret.store, auth, http, apiOrigin: origin, now: () => clockNow,
+        imageOrigins: ['https://img.test'], artwork: fakeArtwork,
     });
+    const coverEvents = [];
+    client.connect('queue-cover', (_c, url) => coverEvents.push(url));
 
     // Helper handlers
     let containsResp = [false];
@@ -553,6 +569,7 @@ async function main() {
             if (queueMode === 'ok') {
                 const queue = Array.from({length: 20}, (_, i) => ({
                     id: `q${i}`, uri: `spotify:track:q${i}`, type: 'track', name: `Next ${i}`, artists: [{name: 'Band'}],
+                    album: {images: [{url: `https://img.test/q${i % 5}`, width: 64}]},
                 }));
                 msg.set_status(200, null);
                 msg.set_response('application/json', Soup.MemoryUse.COPY,
@@ -617,6 +634,39 @@ async function main() {
     client.setQueueOpen(true);
     await until(() => !client.queueLoading && client.queue.length === MAX_QUEUE_ITEMS);
     equal(client.queue.length, MAX_QUEUE_ITEMS, `queue bounded to ${MAX_QUEUE_ITEMS} items`);
+
+    // Covers: each album's art loads once, at 64 px, and only while the queue is open.
+    await until(() => coverEvents.length === 5);
+    equal(coverLoads.map(l => l.url).sort(), [0, 1, 2, 3, 4].map(i => `https://img.test/q${i}`),
+        'each queued album cover loads once');
+    check(coverLoads.every(l => l.size === 64), 'queue covers load at 64 px');
+    equal(client.queueCover('https://img.test/q3')?.url, 'https://img.test/q3',
+        'a loaded cover is available to the card');
+    coverLoads.length = 0;
+    coverEvents.length = 0;
+    client.setQueueOpen(false);
+    client.setQueueOpen(true);
+    await until(() => !client.queueLoading && client.queue.length === MAX_QUEUE_ITEMS);
+    await sleep(30);
+    check(coverLoads.length === 0 && client.queueCover('https://img.test/q0'),
+        'reopening the queue reuses covers already loaded');
+
+    // A cover still loading when the queue closes is dropped.
+    client.setCardOpen(false);
+    check(client.queueCover('https://img.test/q0') === null, 'closing the card drops queue covers');
+    holdCovers = [];
+    client.setCardOpen(true);
+    client.setQueueOpen(true);
+    await until(() => holdCovers.length === 1);
+    client.setQueueOpen(false);
+    holdCovers.shift()();
+    await sleep(30);
+    check(coverEvents.length === 0 && client.queueCover('https://img.test/q0') === null,
+        'a cover that arrives after the queue closed is ignored');
+    holdCovers = null;
+    client.setQueueOpen(true);
+    await until(() => coverEvents.length === 5);
+    await until(() => client.liked !== null);
 
     // Optimistic Like + burst + undo on 403
     likeStatus = 200;

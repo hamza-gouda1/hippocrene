@@ -6,6 +6,7 @@
 // hiding on ads/episodes/non-Spotify players, 403 undo with working playback
 // controls, closed-card zero network work, and logout wipe.
 
+import GdkPixbuf from 'gi://GdkPixbuf';
 import GLib from 'gi://GLib';
 import Soup from 'gi://Soup?version=3.0';
 import St from 'gi://St';
@@ -39,6 +40,20 @@ export default async function ({wait, shot}) {
     const findPart = name => extension()?.stateObj?._parts?.find(
         p => p?.constructor?.name === name) ?? null;
 
+    // Small two-tone covers, served the way Spotify's image host serves its
+    // 64 px album art.
+    const coverPngs = [
+        [0x2e1a47ff, 0xf28c6bff], [0x0d4a58ff, 0xe8d8a8ff],
+        [0x6b1f2aff, 0xf0c987ff], [0x1f3d2bff, 0x9fd8b0ff],
+    ].map(([top, bottom]) => {
+        const art = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, false, 8, 64, 64);
+        art.fill(top);
+        const band = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, false, 8, 64, 26);
+        band.fill(bottom);
+        band.copy_area(0, 0, 64, 26, art, 0, 38);
+        return art.save_to_bufferv('png', [], [])[1];
+    });
+
     const requests = [];
     let containsResp = [false];
     let likeStatus = 200;
@@ -58,6 +73,12 @@ export default async function ({wait, shot}) {
                 new TextEncoder().encode(likeStatus === 200 ? '{}' : '{"error":{"status":403,"message":"Forbidden"}}'));
             return;
         }
+        const image = /^\/image\/(\d)$/.exec(path);
+        if (image) {
+            msg.set_status(200, null);
+            msg.set_response('image/png', Soup.MemoryUse.COPY, coverPngs[Number(image[1])]);
+            return;
+        }
         if (path === '/v1/me/player/queue') {
             const queue = Array.from({length: 14}, (_, i) => ({
                 id: `q${i}`,
@@ -65,6 +86,8 @@ export default async function ({wait, shot}) {
                 type: 'track',
                 name: i === 2 ? 'ضوء آخر الليل' : `Upcoming Track ${i + 1}`,
                 artists: [{name: i === 2 ? 'شارع البحر' : `Artist ${i + 1}`}],
+                // The last row has no art, so it keeps its number.
+                album: {images: i === 11 ? [] : [{url: `${origin}/image/${i % 4}`, width: 64, height: 64}]},
             }));
             msg.set_status(200, null);
             msg.set_response('application/json', Soup.MemoryUse.COPY,
@@ -82,6 +105,7 @@ export default async function ({wait, shot}) {
     let vlcPlayer = null;
     let http = null;
     let auth = null;
+    let coverArtwork = null;
     try {
         Main.extensionManager.enableExtension(UUID);
         await wait(2000);
@@ -164,6 +188,14 @@ export default async function ({wait, shot}) {
         spotify._http = http;
         spotify._auth = auth;
         spotify._apiOrigin = origin;
+        // The real loader refuses loopback hosts, so the mock image host needs
+        // one that allows them.
+        const {Artwork} = await import(`${extUri}/lib/artwork.js`);
+        coverArtwork = new Artwork({isAllowedAddress: () => true, inlinePixels: 320 * 320,
+            palette: false, cacheLimit: 0});
+        spotify._imageOrigins = [origin];
+        spotify._coverArtwork = coverArtwork;
+        spotify._ownsCoverArtwork = false;
         settings.set_uint64('spotify-auth-rev', 1);
 
         // Open card -> checks Like only, queue stays collapsed
@@ -200,6 +232,16 @@ export default async function ({wait, shot}) {
             `queue opens with 12 read-only items (${queueRows.length})`);
         expect(queueRows.every(r => !(r instanceof St.Button)),
             'queue rows are non-interactive read-only rows');
+        const slotOf = row => row.get_first_child()?.get_first_child();
+        const withArt = queueRows.filter(row => !(slotOf(row) instanceof St.Label));
+        expect(withArt.length === 11 && slotOf(queueRows[11]) instanceof St.Label &&
+            slotOf(queueRows[11]).text === '12',
+        `queue rows show their covers, and the number without one (${withArt.length})`);
+        expect(spotify._covers.size === 4 &&
+            requests.filter(r => r.path.startsWith('/image/')).length === 4,
+        'each album cover is fetched once and shared by its rows');
+        const [slotW, slotH] = queueRows[0].get_first_child().get_size();
+        expect(Math.abs(slotW - slotH) < 0.5 && slotW > 0, `queue covers are square (${slotW}x${slotH})`);
         expect(requests.some(r => r.path === '/v1/me/player/queue'),
             'expanding Up next queries /v1/me/player/queue');
         const liqCard = notch._liquid?._card;
@@ -282,6 +324,7 @@ export default async function ({wait, shot}) {
         await wait(400);
         auth?.destroy();
         http?.destroy();
+        coverArtwork?.destroy();
         vlcPlayer?.release();
         vlcPlayer?.connection?.close_sync(null);
         spotifyPlayer?.release();
