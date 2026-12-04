@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-04
+
+### Added
+
+- The Spotify "Up next" queue shows each song's album cover. Spotify's 64 px covers load only while the queue is open, each album once, and decode in the Shell without a separate process. A row shows its number until its cover arrives.
+
+### Fixed
+
+- Queue rows in Arabic and other scripts with tall lines no longer lose their second line, and their text now starts from the right edge.
+
 ## [0.1.2] - 2026-12-03
 
 ### Fixed
@@ -42,7 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional Spotify integration (`SpotifyHost`, `spotifyAuth.js`, `spotifyClient.js`, `spotifySecret.js`): Like button with spark burst and collapsed-by-default `"Up next"` queue drawer using PKCE with loopback callback (`http://127.0.0.1/callback`), async Secret Service (`libsecret`) token storage, and zero loaded modules or background activity when signed out.
 - User-local installer (`install.sh`), uninstaller (`uninstall.sh`), repeatable allowlisted zip packager (`tools/package.sh`), repository hygiene check (`tools/check-repo.sh`), unit tests (`tests/run.sh`), Preferences Broadway smoke test (`tools/qa/test-prefs.sh`), packaging tests (`tests/test-install.sh`), headless GNOME Shell QA harness (`tools/qa/run.sh`), translation template (`po/hippocrene.pot`), and Arabic translation (`po/ar.po`).
 
-[Unreleased]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/hamza-gouda1/hippocrene/releases/tag/v0.1.0
