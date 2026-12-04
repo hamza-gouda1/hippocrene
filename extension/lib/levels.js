@@ -7,6 +7,11 @@ import GLib from 'gi://GLib';
 import {FrameReader, retryDelay, GOOD_RUN_MS} from './levelsLogic.js';
 
 const READ_SIZE = 4096;
+// The helper writes at most 60 frames a second. A helper that writes faster is
+// read at this pace instead of flat out, so it cannot flood the shell with
+// garbage. While GJS sweeps a major collection in slices, it drops every JS
+// callback the main loop dispatches, this read included.
+const MIN_READ_GAP_MS = 10;
 
 function closeQuietly(stream) {
     try {
@@ -22,34 +27,61 @@ function defaultSpawn(path, args) {
         [path, ...args],
         Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
     const stream = proc.get_stdout_pipe();
+    let lastStart = null;
+    let delay = null;
+
+    const read = (cancellable, resolve, reject) => {
+        lastStart = GLib.get_monotonic_time() / 1000;
+        try {
+            stream.read_bytes_async(READ_SIZE, GLib.PRIORITY_DEFAULT, cancellable, (s, res) => {
+                try {
+                    const bytes = s.read_bytes_finish(res);
+                    if (bytes.get_size() > 0) {
+                        resolve(bytes.get_data());
+                        return;
+                    }
+                    closeQuietly(s);
+                    resolve(null);
+                } catch (e) {
+                    // A cancelled read is the first moment the pipe can be
+                    // closed. Otherwise its descriptor waits for the GC.
+                    closeQuietly(s);
+                    reject(e);
+                }
+            });
+        } catch (e) {
+            closeQuietly(stream);
+            reject(e);
+        }
+    };
+
     return {
         readAsync(cancellable) {
             return new Promise((resolve, reject) => {
-                try {
-                    stream.read_bytes_async(READ_SIZE, GLib.PRIORITY_DEFAULT, cancellable, (s, res) => {
-                        try {
-                            const bytes = s.read_bytes_finish(res);
-                            if (bytes.get_size() > 0) {
-                                resolve(bytes.get_data());
-                                return;
-                            }
-                            closeQuietly(s);
-                            resolve(null);
-                        } catch (e) {
-                            // A cancelled read is the first moment the pipe can be
-                            // closed. Otherwise its descriptor waits for the GC.
-                            closeQuietly(s);
-                            reject(e);
-                        }
-                    });
-                } catch (e) {
-                    closeQuietly(stream);
-                    reject(e);
+                const wait = lastStart === null ? 0
+                    : lastStart + MIN_READ_GAP_MS - GLib.get_monotonic_time() / 1000;
+                if (wait <= 0) {
+                    read(cancellable, resolve, reject);
+                    return;
                 }
+                const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.ceil(wait), () => {
+                    delay = null;
+                    read(cancellable, resolve, reject);
+                    return GLib.SOURCE_REMOVE;
+                });
+                delay = {id, reject};
             });
         },
         // SIGKILL, because a helper blocked on audio would ignore a polite wait.
         kill() {
+            if (delay) {
+                const {id, reject} = delay;
+                delay = null;
+                GLib.Source.remove(id);
+                // No read is pending, so the pipe can close now.
+                closeQuietly(stream);
+                reject(new Error('stopped'));
+            }
             proc.force_exit();
         },
     };
