@@ -297,6 +297,22 @@ async function main() {
     check(await fallbackArt.load(fileUrl('over-fallback.png'), 100) === null,
         'no-thumbnailer fallback rejects over 2 MP');
 
+    // Small images can skip the thumbnailer process. `false` stands in for a
+    // thumbnailer that always fails, so only an in-process decode succeeds.
+    const failingThumbs = new Artwork({thumbnailer: 'false'});
+    check(await failingThumbs.load(fileUrl('a.png'), 100) === null,
+        'large images still go through the thumbnailer');
+    failingThumbs.destroy();
+    const inlineArt = new Artwork({thumbnailer: 'false', inlinePixels: 640 * 640,
+        palette: false, cacheLimit: 0});
+    const inlineOk = await inlineArt.load(fileUrl('a.png'), 100);
+    check(inlineOk?.pixbuf.get_width() === 100 && inlineOk.palette === null,
+        'small images decode in-process, without a palette when not wanted');
+    check(inlineArt._cache.size === 0, 'a cache limit of 0 keeps nothing');
+    check(await inlineArt.load(fileUrl('over-fallback.png'), 100) === null,
+        'inline decoding never exceeds the in-process pixel limit');
+    inlineArt.destroy();
+
     // Polyglot PNG/AVIF header & malformed JPEG segment length < 2 rejected.
     const polyglot = new Uint8Array([
         0x00, 0x50, 0x4e, 0x47, 0x66, 0x74, 0x79, 0x70,

@@ -162,14 +162,25 @@ function _closeQuietly(stream) {
 }
 
 export class Artwork {
+    /**
+     * @param {object} [options]
+     * @param {number} [options.inlinePixels] images this small decode in the Shell
+     *   instead of in the thumbnailer: a 64 px cover costs far less than a process
+     * @param {boolean} [options.palette] whether results carry a colour palette
+     * @param {number} [options.cacheLimit] how many results to keep
+     */
     constructor({session = null, timeoutMs = TIMEOUT_MS,
-        isAllowedAddress = null, resolver = null, thumbnailer = THUMBNAILER} = {}) {
+        isAllowedAddress = null, resolver = null, thumbnailer = THUMBNAILER,
+        inlinePixels = 0, palette = true, cacheLimit = CACHE_LIMIT} = {}) {
         this._session = session;
         this._ownSession = false;
         this._timeoutMs = timeoutMs;
         this._isAllowedAddress = isAllowedAddress ?? _defaultAllowedAddress;
         this._resolver = resolver;
         this._thumbnailer = thumbnailer;
+        this._inlinePixels = Math.min(Math.max(0, inlinePixels), FALLBACK_PIXELS);
+        this._palette = palette;
+        this._cacheLimit = Math.max(0, cacheLimit);
         this._cache = new Map();
         this._job = null;
         this._destroyed = false;
@@ -271,16 +282,16 @@ export class Artwork {
         if (!pixbuf || !this._alive(job))
             return null;
 
-        const palette = extractPalette({
+        const palette = this._palette ? extractPalette({
             pixels: pixbuf.get_pixels(),
             width: pixbuf.get_width(),
             height: pixbuf.get_height(),
             rowstride: pixbuf.get_rowstride(),
             channels: pixbuf.get_n_channels(),
-        });
+        }) : null;
         const result = {pixbuf, palette};
         this._cache.set(key, result);
-        while (this._cache.size > CACHE_LIMIT)
+        while (this._cache.size > this._cacheLimit)
             this._cache.delete(this._cache.keys().next().value);
         return result;
     }
@@ -290,7 +301,9 @@ export class Artwork {
     // gdk-pixbuf-thumbnailer (same decoder and scaling, never scaling up), and
     // only its small output is read back synchronously as an already-bounded PNG.
     async _decode(job, data, w, h, size, format) {
-        const exe = this._thumbnailer ? GLib.find_program_in_path(this._thumbnailer) : null;
+        const inline = w * h <= this._inlinePixels;
+        const exe = !inline && this._thumbnailer
+            ? GLib.find_program_in_path(this._thumbnailer) : null;
         let small = data;
         if (exe) {
             small = await this._thumbnail(job, exe, data, Math.min(size, Math.max(w, h)));
