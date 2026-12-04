@@ -121,6 +121,17 @@ class HippocreneFlatBox extends St.BoxLayout {
     }
 });
 
+// The queue scrolls, and a scrolled St box lays its rows out at their minimum
+// height. Arabic and other scripts with tall lines need their natural height,
+// or the second line is cut off.
+const QueueRow = GObject.registerClass(
+class HippocreneQueueRow extends FlatBox {
+    vfunc_get_preferred_height(forWidth) {
+        const [, natural] = super.vfunc_get_preferred_height(forWidth);
+        return [natural, natural];
+    }
+});
+
 const FlatWidget = GObject.registerClass(
 class HippocreneFlatWidget extends St.Widget {
     vfunc_has_overlaps() {
@@ -2287,28 +2298,27 @@ export class Card extends Emitter {
         } else if (items.length > 0) {
             items.forEach((item, i) => {
                 const cover = this._queueCoverSlot(item, i);
-                const title = new St.Label({
-                    style_class: 'hippocrene-queue-title',
-                    x_expand: true,
-                    x_align: Clutter.ActorAlign.FILL,
-                });
-                title.clutter_text.single_line_mode = true;
-                title.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-                _text(title, item.title, true);
-
-                const col = _box({vertical: true, x_expand: true, clip_to_allocation: true}, [title]);
-                if (item.subtitle) {
-                    const sub = new St.Label({
-                        style_class: 'hippocrene-queue-sub',
-                        x_expand: true,
-                        x_align: Clutter.ActorAlign.FILL,
+                const lines = [[item.title, 'hippocrene-queue-title'], [item.subtitle, 'hippocrene-queue-sub']]
+                    .filter(([text]) => text)
+                    .map(([text, style]) => {
+                        const label = new St.Label({style_class: style, x_expand: true,
+                            x_align: Clutter.ActorAlign.FILL, text});
+                        label.clutter_text.single_line_mode = true;
+                        label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+                        // The theme sets the alignment, so right-to-left text
+                        // asks it for the right edge.
+                        if (_direction(text) === Clutter.TextDirection.RTL)
+                            label.add_style_class_name('hippocrene-text-rtl');
+                        return label;
                     });
-                    sub.clutter_text.single_line_mode = true;
-                    sub.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-                    _text(sub, item.subtitle, true);
-                    col.add_child(sub);
-                }
-                box.add_child(_box({style_class: 'hippocrene-queue-row', x_expand: true}, [cover, col]));
+                const col = _box({vertical: true, x_expand: true, clip_to_allocation: true}, lines);
+                const row = new QueueRow({style_class: 'hippocrene-queue-row', x_expand: true});
+                row.add_child(cover);
+                row.add_child(col);
+                box.add_child(row);
+                // A new child takes its parent's direction, so this comes last.
+                for (const label of lines)
+                    _text(label, label.text, true);
             });
         } else {
             box.add_child(new St.Label({

@@ -6,8 +6,10 @@
 // hiding on ads/episodes/non-Spotify players, 403 undo with working playback
 // controls, closed-card zero network work, and logout wipe.
 
+import Clutter from 'gi://Clutter';
 import GdkPixbuf from 'gi://GdkPixbuf';
 import GLib from 'gi://GLib';
+import Pango from 'gi://Pango';
 import Soup from 'gi://Soup?version=3.0';
 import St from 'gi://St';
 
@@ -240,6 +242,12 @@ export default async function ({wait, shot}) {
         expect(spotify._covers.size === 4 &&
             requests.filter(r => r.path.startsWith('/image/')).length === 4,
         'each album cover is fetched once and shared by its rows');
+        const [arTitle, arSub] = queueRows[2].get_child_at_index(1).get_children();
+        expect(arSub && arSub.y + arSub.height <= arSub.get_parent().height + 0.5,
+            `an Arabic row shows its second line (${arSub?.y}+${arSub?.height} in ${arSub?.get_parent().height})`);
+        expect([arTitle, arSub].every(l => l.clutter_text.line_alignment === Pango.Alignment.RIGHT &&
+            l.get_text_direction() === Clutter.TextDirection.RTL),
+        'Arabic queue lines run right to left from the right edge');
         const [slotW, slotH] = queueRows[0].get_first_child().get_size();
         expect(Math.abs(slotW - slotH) < 0.5 && slotW > 0, `queue covers are square (${slotW}x${slotH})`);
         expect(requests.some(r => r.path === '/v1/me/player/queue'),

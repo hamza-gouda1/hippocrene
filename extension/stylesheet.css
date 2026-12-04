@@ -315,6 +315,10 @@
     color: #f2f0f0;
 }
 
+.hippocrene-text-rtl {
+    text-align: right;
+}
+
 .hippocrene-queue-empty {
     font-size: 13px;
     color: #dfe2e8;
