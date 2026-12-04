@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Spotify "Up next" queue could say "Queue is empty" while Spotify's app showed a full queue. Right after Spotify starts or a track changes, Spotify's servers can still report the previous track or nothing playing, and the queue was asked for only once. The queue is now asked for again after 1, 2 and 4 seconds until Spotify reports the track that is playing. Spotify also reports nothing playing while it stays paused. The drawer then says Spotify hasn't shared the queue yet, instead of calling it empty, and loads it when playback resumes.
+
 ## [0.1.3] - 2026-12-04
 
 ### Added
