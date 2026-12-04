@@ -248,158 +248,162 @@ msgstr ""
 msgid "Redirect URI"
 msgstr ""
 
-#: extension/lib/card.js:333
+#: extension/lib/card.js:348
 msgid "Spotify is signed out."
 msgstr ""
 
-#: extension/lib/card.js:335
+#: extension/lib/card.js:350
 msgid "Spotify rate limit active. Try again shortly."
 msgstr ""
 
-#: extension/lib/card.js:337
+#: extension/lib/card.js:352
 msgid "Spotify session not found. Sign in in settings."
 msgstr ""
 
-#: extension/lib/card.js:339
+#: extension/lib/card.js:354
 msgid "Spotify session expired. Sign in again in settings."
 msgstr ""
 
-#: extension/lib/card.js:341
+#: extension/lib/card.js:356
 msgid "Spotify permission denied. Check app access in settings."
 msgstr ""
 
-#: extension/lib/card.js:343
+#: extension/lib/card.js:358
 msgid "Could not update liked state."
 msgstr ""
 
-#: extension/lib/card.js:345
+#: extension/lib/card.js:360
 msgid "Could not load Up next queue."
 msgstr ""
 
-#: extension/lib/card.js:347
+#: extension/lib/card.js:362
 msgid "Spotify service unavailable."
 msgstr ""
 
-#: extension/lib/card.js:349
+#: extension/lib/card.js:364
 msgid "Spotify response could not be read."
 msgstr ""
 
-#: extension/lib/card.js:351
+#: extension/lib/card.js:366
 msgid "Spotify response exceeded size limit."
 msgstr ""
 
-#: extension/lib/card.js:353
+#: extension/lib/card.js:368
 msgid "Spotify request timed out."
 msgstr ""
 
-#: extension/lib/card.js:674
+#: extension/lib/card.js:693
 msgid "Shuffle"
 msgstr ""
 
-#: extension/lib/card.js:677
+#: extension/lib/card.js:696
 msgid "Repeat"
 msgstr ""
 
-#: extension/lib/card.js:688
+#: extension/lib/card.js:707
 msgid "Previous"
 msgstr ""
 
-#: extension/lib/card.js:691
+#: extension/lib/card.js:710
 msgid "Back 10 seconds"
 msgstr ""
 
-#: extension/lib/card.js:698 extension/lib/card.js:1492
+#: extension/lib/card.js:717 extension/lib/card.js:1511
 msgid "Play"
 msgstr ""
 
-#: extension/lib/card.js:710
+#: extension/lib/card.js:729
 msgid "Forward 10 seconds"
 msgstr ""
 
-#: extension/lib/card.js:711
+#: extension/lib/card.js:730
 msgid "Next"
 msgstr ""
 
-#: extension/lib/card.js:721 extension/lib/card.js:735
-#: extension/lib/card.js:1508
+#: extension/lib/card.js:740 extension/lib/card.js:754
+#: extension/lib/card.js:1527
 msgid "Mute"
 msgstr ""
 
-#: extension/lib/card.js:723 extension/lib/card.js:737
+#: extension/lib/card.js:742 extension/lib/card.js:756
 msgid "Volume"
 msgstr ""
 
-#: extension/lib/card.js:776
+#: extension/lib/card.js:795
 msgid "Audio output"
 msgstr ""
 
-#: extension/lib/card.js:1350
+#: extension/lib/card.js:1369
 #, javascript-format
 msgid "Open %s"
 msgstr ""
 
-#: extension/lib/card.js:1470
+#: extension/lib/card.js:1489
 msgid "Repeat one"
 msgstr ""
 
-#: extension/lib/card.js:1471
+#: extension/lib/card.js:1490
 msgid "Repeat all"
 msgstr ""
 
-#: extension/lib/card.js:1471
+#: extension/lib/card.js:1490
 msgid "Repeat off"
 msgstr ""
 
-#: extension/lib/card.js:1492
+#: extension/lib/card.js:1511
 msgid "Pause"
 msgstr ""
 
-#: extension/lib/card.js:1508
+#: extension/lib/card.js:1527
 msgid "Unmute"
 msgstr ""
 
-#: extension/lib/card.js:1827
+#: extension/lib/card.js:1846
 msgid "Playback position"
 msgstr ""
 
-#: extension/lib/card.js:1828
+#: extension/lib/card.js:1847
 #, javascript-format
 msgid "%s of %s"
 msgstr ""
 
-#: extension/lib/card.js:1852
+#: extension/lib/card.js:1871
 #, javascript-format
 msgid "%d app"
 msgid_plural "%d apps"
 msgstr[0] ""
 msgstr[1] ""
 
-#: extension/lib/card.js:1892 extension/lib/card.js:2031
+#: extension/lib/card.js:1922 extension/lib/card.js:2061
 msgid "Like this track"
 msgstr ""
 
-#: extension/lib/card.js:1933 extension/lib/card.js:1952
+#: extension/lib/card.js:1963 extension/lib/card.js:1982
 msgid "Up next"
 msgstr ""
 
-#: extension/lib/card.js:2031
+#: extension/lib/card.js:2061
 msgid "Remove from liked songs"
 msgstr ""
 
-#: extension/lib/card.js:2263
+#: extension/lib/card.js:2295
 msgid "Loading queue…"
 msgstr ""
 
-#: extension/lib/card.js:2299
+#: extension/lib/card.js:2324
 msgid "Queue is empty"
 msgstr ""
 
-#: extension/lib/card.js:2360
+#: extension/lib/card.js:2328
+msgid "Spotify hasn’t shared this queue yet"
+msgstr ""
+
+#: extension/lib/card.js:2465
 #, javascript-format
 msgid "Audio output: %s"
 msgstr ""
 
-#: extension/lib/card.js:2693 extension/lib/card.js:2705
+#: extension/lib/card.js:2798 extension/lib/card.js:2810
 #, javascript-format
 msgid "%s volume"
 msgstr ""
