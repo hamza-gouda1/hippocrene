@@ -796,6 +796,27 @@ async function main() {
         check(!client.queueWaiting && client.queue.length === 0, 'track change: waiting reset');
         await until(() => !client.queueLoading && client.queue.length === 2, 1500);
         check(!client.queueWaiting && client.queue.length === 2, 'track change: new queue fetched for the new track');
+
+        // f. Spotify drops a paused session; pressing play asks for the queue again
+        requests.length = 0;
+        responder = () => ({currently_playing: null, queue: []});
+        client.setTrack(SPOTIFY_PLAYER, TRACK7);
+        reopen();
+        await until(() => !client.queueLoading, 1500);
+        check(client.queueWaiting, 'paused: waiting while Spotify reports nothing playing');
+        requests.length = 0;
+        responder = () => ({currently_playing: {id: ID7, type: 'track'}, queue: NEXT});
+        client.setTrack({...SPOTIFY_PLAYER, status: 'Paused'}, TRACK7);
+        await sleep(100);
+        equal(queueReqs(), 0, 'paused: no queue request while still paused');
+        client.setTrack({...SPOTIFY_PLAYER, status: 'Playing'}, TRACK7);
+        await until(() => !client.queueLoading && client.queue.length === 2, 1500);
+        check(!client.queueWaiting, 'paused: pressing play loads the queue');
+        equal(queueReqs(), 1, 'paused: one queue request on resume');
+        client.setTrack({...SPOTIFY_PLAYER, status: 'Playing'}, TRACK7);
+        await sleep(100);
+        equal(queueReqs(), 1, 'paused: no further request while it keeps playing');
+
         client.setQueueOpen(false);
         client.setTrack(SPOTIFY_PLAYER, TRACK1);
         customHandler = mainHandler;

@@ -62,6 +62,7 @@ export class SpotifyClient {
         this._cardOpen = false;
         this._queueOpen = false;
         this._track = null;
+        this._playing = false;
         this._liked = null;
         this._likeLoading = false;
         this._queue = [];
@@ -240,9 +241,17 @@ export class SpotifyClient {
     setTrack(player, track) {
         if (this._destroyed)
             return;
+        const playing = player?.status === 'Playing';
+        const resumed = playing && !this._playing;
+        this._playing = playing;
         const next = isSpotifyPlayer(player) ? extractSpotifyTrack(track) : null;
-        if ((next?.id ?? null) === (this._track?.id ?? null))
+        if ((next?.id ?? null) === (this._track?.id ?? null)) {
+            // Spotify's servers drop a session that stays paused, and the queue
+            // comes back empty until it plays again, so ask once it does.
+            if (resumed && this._queueWaiting && this._cardOpen && this._queueOpen)
+                this._fetchQueue();
             return;
+        }
         this._track = next;
         this._burst = false;
         this._statusMessage = '';
