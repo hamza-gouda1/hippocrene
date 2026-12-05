@@ -116,6 +116,12 @@ app.connect('activate', () => {
             h.liveLevelsRow.active = false;
             check(s.get_boolean('live-levels') === false, 'live-levels switch turns off');
 
+            check(s.get_boolean('lyrics-enabled') === false, 'lyrics are off by default');
+            h.lyricsRow.active = true;
+            check(s.get_boolean('lyrics-enabled') === true, 'lyrics-enabled switch turns on');
+            h.lyricsRow.active = false;
+            check(s.get_boolean('lyrics-enabled') === false, 'lyrics-enabled switch turns off');
+
             // 5. Shortcut conflict warning and Clear button
             check(!h.clearButton.sensitive && !h.conflictRow.visible,
                 'clear button inactive and conflict row hidden when empty');

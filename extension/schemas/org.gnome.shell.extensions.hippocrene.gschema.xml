@@ -48,5 +48,10 @@
       <summary>Spotify session revision</summary>
       <description>Monotonic counter updated on sign-in or sign-out so Preferences and GNOME Shell synchronize without passing tokens.</description>
     </key>
+    <key name="lyrics-enabled" type="b">
+      <default>false</default>
+      <summary>Show lyrics</summary>
+      <description>Look up lyrics on lrclib.net when the Lyrics drawer is opened in the card. This sends the song's title, artist, album and length. Nothing is sent while this is off.</description>
+    </key>
   </schema>
 </schemalist>

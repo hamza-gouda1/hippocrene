@@ -495,6 +495,16 @@ export default class HippocrenePreferences extends ExtensionPreferences {
         spotify.add(spotifyStatusRow);
         page.add(spotify);
 
+        // --------------------------------------------------------------- Lyrics
+        const lyrics = new Adw.PreferencesGroup({title: _('Lyrics')});
+        const lyricsRow = new Adw.SwitchRow({
+            title: _('Show lyrics'),
+            subtitle: _("Looks up lyrics on lrclib.net when you open them in the card. Sends the song's title, artist, album and length."),
+        });
+        settings.bind('lyrics-enabled', lyricsRow, 'active', Gio.SettingsBindFlags.DEFAULT);
+        lyrics.add(lyricsRow);
+        page.add(lyrics);
+
         window.add(page);
 
         window._hippocrenePrefs = {
@@ -509,6 +519,7 @@ export default class HippocrenePreferences extends ExtensionPreferences {
             hideMediaRow,
             liveLevelsRow,
             helperNoticeRow,
+            lyricsRow,
             spotifyGroup: spotify,
             spotifyRedirectRow,
             spotifyClientIdRow,
