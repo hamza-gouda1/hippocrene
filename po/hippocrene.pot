@@ -248,162 +248,212 @@ msgstr ""
 msgid "Redirect URI"
 msgstr ""
 
-#: extension/lib/card.js:348
+#: extension/prefs.js:499 extension/lib/card.js:2555 extension/lib/card.js:2569
+msgid "Lyrics"
+msgstr ""
+
+#: extension/prefs.js:501
+msgid "Show lyrics"
+msgstr ""
+
+#: extension/prefs.js:502
+msgid ""
+"Looks up lyrics on lrclib.net when you open them in the card. Sends the "
+"song's title, artist, album and length."
+msgstr ""
+
+#: extension/lib/card.js:361
 msgid "Spotify is signed out."
 msgstr ""
 
-#: extension/lib/card.js:350
+#: extension/lib/card.js:363
 msgid "Spotify rate limit active. Try again shortly."
 msgstr ""
 
-#: extension/lib/card.js:352
+#: extension/lib/card.js:365
 msgid "Spotify session not found. Sign in in settings."
 msgstr ""
 
-#: extension/lib/card.js:354
+#: extension/lib/card.js:367
 msgid "Spotify session expired. Sign in again in settings."
 msgstr ""
 
-#: extension/lib/card.js:356
+#: extension/lib/card.js:369
 msgid "Spotify permission denied. Check app access in settings."
 msgstr ""
 
-#: extension/lib/card.js:358
+#: extension/lib/card.js:371
 msgid "Could not update liked state."
 msgstr ""
 
-#: extension/lib/card.js:360
+#: extension/lib/card.js:373
 msgid "Could not load Up next queue."
 msgstr ""
 
-#: extension/lib/card.js:362
+#: extension/lib/card.js:375
 msgid "Spotify service unavailable."
 msgstr ""
 
-#: extension/lib/card.js:364
+#: extension/lib/card.js:377
 msgid "Spotify response could not be read."
 msgstr ""
 
-#: extension/lib/card.js:366
+#: extension/lib/card.js:379
 msgid "Spotify response exceeded size limit."
 msgstr ""
 
-#: extension/lib/card.js:368
+#: extension/lib/card.js:381
 msgid "Spotify request timed out."
 msgstr ""
 
-#: extension/lib/card.js:693
+#: extension/lib/card.js:390
+msgid "Lyrics service is busy. Try again later."
+msgstr ""
+
+#: extension/lib/card.js:392
+msgid "Lyrics request timed out."
+msgstr ""
+
+#: extension/lib/card.js:394
+msgid "Lyrics response was too large."
+msgstr ""
+
+#: extension/lib/card.js:396
+msgid "Lyrics response could not be read."
+msgstr ""
+
+#: extension/lib/card.js:398
+msgid "Lyrics service unavailable."
+msgstr ""
+
+#: extension/lib/card.js:741
 msgid "Shuffle"
 msgstr ""
 
-#: extension/lib/card.js:696
+#: extension/lib/card.js:744
 msgid "Repeat"
 msgstr ""
 
-#: extension/lib/card.js:707
+#: extension/lib/card.js:755
 msgid "Previous"
 msgstr ""
 
-#: extension/lib/card.js:710
+#: extension/lib/card.js:758
 msgid "Back 10 seconds"
 msgstr ""
 
-#: extension/lib/card.js:717 extension/lib/card.js:1511
+#: extension/lib/card.js:765 extension/lib/card.js:1561
 msgid "Play"
 msgstr ""
 
-#: extension/lib/card.js:729
+#: extension/lib/card.js:777
 msgid "Forward 10 seconds"
 msgstr ""
 
-#: extension/lib/card.js:730
+#: extension/lib/card.js:778
 msgid "Next"
 msgstr ""
 
-#: extension/lib/card.js:740 extension/lib/card.js:754
-#: extension/lib/card.js:1527
+#: extension/lib/card.js:788 extension/lib/card.js:802
+#: extension/lib/card.js:1577
 msgid "Mute"
 msgstr ""
 
-#: extension/lib/card.js:742 extension/lib/card.js:756
+#: extension/lib/card.js:790 extension/lib/card.js:804
 msgid "Volume"
 msgstr ""
 
-#: extension/lib/card.js:795
+#: extension/lib/card.js:843
 msgid "Audio output"
 msgstr ""
 
-#: extension/lib/card.js:1369
+#: extension/lib/card.js:1418
 #, javascript-format
 msgid "Open %s"
 msgstr ""
 
-#: extension/lib/card.js:1489
+#: extension/lib/card.js:1539
 msgid "Repeat one"
 msgstr ""
 
-#: extension/lib/card.js:1490
+#: extension/lib/card.js:1540
 msgid "Repeat all"
 msgstr ""
 
-#: extension/lib/card.js:1490
+#: extension/lib/card.js:1540
 msgid "Repeat off"
 msgstr ""
 
-#: extension/lib/card.js:1511
+#: extension/lib/card.js:1561
 msgid "Pause"
 msgstr ""
 
-#: extension/lib/card.js:1527
+#: extension/lib/card.js:1577
 msgid "Unmute"
 msgstr ""
 
-#: extension/lib/card.js:1846
+#: extension/lib/card.js:1897
 msgid "Playback position"
 msgstr ""
 
-#: extension/lib/card.js:1847
+#: extension/lib/card.js:1898
 #, javascript-format
 msgid "%s of %s"
 msgstr ""
 
-#: extension/lib/card.js:1871
+#: extension/lib/card.js:1926
 #, javascript-format
 msgid "%d app"
 msgid_plural "%d apps"
 msgstr[0] ""
 msgstr[1] ""
 
-#: extension/lib/card.js:1922 extension/lib/card.js:2061
+#: extension/lib/card.js:1979 extension/lib/card.js:2118
 msgid "Like this track"
 msgstr ""
 
-#: extension/lib/card.js:1963 extension/lib/card.js:1982
+#: extension/lib/card.js:2020 extension/lib/card.js:2039
 msgid "Up next"
 msgstr ""
 
-#: extension/lib/card.js:2061
+#: extension/lib/card.js:2118
 msgid "Remove from liked songs"
 msgstr ""
 
-#: extension/lib/card.js:2295
+#: extension/lib/card.js:2354
 msgid "Loading queue…"
 msgstr ""
 
-#: extension/lib/card.js:2324
+#: extension/lib/card.js:2383
 msgid "Queue is empty"
 msgstr ""
 
-#: extension/lib/card.js:2328
+#: extension/lib/card.js:2387
 msgid "Spotify hasn’t shared this queue yet"
 msgstr ""
 
-#: extension/lib/card.js:2465
+#: extension/lib/card.js:2779 extension/lib/card.js:2784
+msgid "Try again"
+msgstr ""
+
+#: extension/lib/card.js:2832
+msgid "Instrumental"
+msgstr ""
+
+#: extension/lib/card.js:2835
+msgid "No lyrics found"
+msgstr ""
+
+#: extension/lib/card.js:2841
+msgid "Loading lyrics…"
+msgstr ""
+
+#: extension/lib/card.js:2997
 #, javascript-format
 msgid "Audio output: %s"
 msgstr ""
 
-#: extension/lib/card.js:2798 extension/lib/card.js:2810
+#: extension/lib/card.js:3334 extension/lib/card.js:3346
 #, javascript-format
 msgid "%s volume"
 msgstr ""
