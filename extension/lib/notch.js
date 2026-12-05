@@ -252,6 +252,12 @@ export class Notch {
         }
     }
 
+    setLyrics(lyrics, lineIndexAt = null) {
+        if (!this._button)
+            return;
+        this._card?.setLyrics(lyrics, lineIndexAt);
+    }
+
     destroy() {
         if (!this._button)
             return;

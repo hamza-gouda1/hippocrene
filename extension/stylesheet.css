@@ -325,6 +325,59 @@
     padding: 8px 10px;
 }
 
+.hippocrene-lyrics-scroll {
+    max-height: 210px;
+}
+
+.hippocrene-lyrics-list {
+    padding: 4px 0;
+}
+
+.hippocrene-lyrics-line {
+    padding: 4px 10px;
+    font-size: 15px;
+    font-weight: 600;
+    color: rgba(242, 240, 240, 0.55);
+}
+
+.hippocrene-lyrics-current {
+    font-size: 17px;
+    font-weight: 700;
+    color: #f2f0f0;
+}
+
+.hippocrene-lyrics-gap {
+    min-height: 10px;
+    padding: 0 10px;
+}
+
+.hippocrene-lyrics-empty {
+    font-size: 13px;
+    color: #dfe2e8;
+    padding: 8px 10px;
+}
+
+.hippocrene-lyrics-retry {
+    min-height: 28px;
+    margin: 0 10px 8px 10px;
+    padding: 0 14px;
+    border: 2px solid transparent;
+    border-radius: 14px;
+    background-color: rgba(0, 0, 0, 0.22);
+    font-size: 13px;
+    font-weight: 600;
+    color: #f2f0f0;
+}
+
+.hippocrene-lyrics-retry:hover {
+    background-color: rgba(0, 0, 0, 0.34);
+    border-color: rgba(255, 255, 255, 0.16);
+}
+
+.hippocrene-lyrics-retry:focus {
+    border-color: #f2f0f0;
+}
+
 .hippocrene-drawer {
     spacing: 4px;
 }

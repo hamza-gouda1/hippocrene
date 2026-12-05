@@ -78,6 +78,85 @@ class SpotifyHost {
     }
 }
 
+/**
+ * Loads the lyrics modules only while lyrics are switched on. With the setting
+ * off, none of them is imported and there is no client, session or timer.
+ */
+class LyricsHost {
+    constructor({settings}) {
+        this._settings = settings;
+        this._notch = null;
+        this._client = null;
+        this._loading = false;
+        this._destroyed = false;
+        // Options for the client. A test points `origin` at a local server.
+        this._clientOptions = {};
+        this._sig = settings.connect('changed::lyrics-enabled', () => this._sync());
+    }
+
+    get client() {
+        return this._client;
+    }
+
+    attach(notch) {
+        this._notch = notch;
+        this._sync();
+    }
+
+    _enabled() {
+        return !this._destroyed && Boolean(this._settings?.get_boolean('lyrics-enabled'));
+    }
+
+    _sync() {
+        if (this._destroyed)
+            return;
+        if (!this._enabled()) {
+            this._release();
+            return;
+        }
+        if (this._client || this._loading)
+            return;
+        this._loading = true;
+        Promise.all([
+            import('./lib/lyrics.js'),
+            import('./lib/lyricsLogic.js'),
+        ]).then(([{LyricsClient}, {lineIndexAt}]) => {
+            this._loading = false;
+            if (!this._enabled() || this._client)
+                return;
+            this._client = new LyricsClient(this._clientOptions);
+            this._notch?.setLyrics(this._client, lineIndexAt);
+        }).catch(e => {
+            this._loading = false;
+            if (!this._destroyed)
+                console.error(e);
+        });
+    }
+
+    // The card lets go of the client before it is destroyed.
+    _release() {
+        const client = this._client;
+        this._client = null;
+        if (!client)
+            return;
+        this._notch?.setLyrics(null);
+        client.destroy();
+    }
+
+    destroy() {
+        if (this._destroyed)
+            return;
+        if (this._sig && this._settings) {
+            this._settings.disconnect(this._sig);
+            this._sig = 0;
+        }
+        this._release();
+        this._destroyed = true;
+        this._notch = null;
+        this._settings = null;
+    }
+}
+
 export default class HippocreneExtension extends Extension {
     enable() {
         // Built from the bottom up and destroyed in reverse, so nothing
@@ -105,8 +184,10 @@ export default class HippocreneExtension extends Extension {
             sources, mixer, artwork, coverSize: COVER_SIZE * scale,
         }));
         const spotify = add(new SpotifyHost({settings}));
+        const lyrics = add(new LyricsHost({settings}));
         const notch = add(new Notch({model, sources, mixer, levels, settings}));
         spotify.attach(notch);
+        lyrics.attach(notch);
         watcher.start();
     }
 

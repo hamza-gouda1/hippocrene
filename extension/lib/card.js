@@ -45,6 +45,9 @@ const CLOSE_MS = 240;
 const ROW_STAGGER_MS = 55;
 const VOLUME_INTERVAL_MS = 33;
 const ICON_FALLBACK = 'audio-x-generic-symbolic';
+// After the user scrolls the lyrics by hand, they stay where they are for this long.
+const LYRICS_HOLD_US = 4e6;
+const LYRICS_SCROLL_MS = 320;
 
 const _animated = () => St.Settings.get().enable_animations;
 const _scale = () => St.ThemeContext.get_for_stage(global.stage).scale_factor;
@@ -126,6 +129,16 @@ class HippocreneFlatBox extends St.BoxLayout {
 // or the second line is cut off.
 const QueueRow = GObject.registerClass(
 class HippocreneQueueRow extends FlatBox {
+    vfunc_get_preferred_height(forWidth) {
+        const [, natural] = super.vfunc_get_preferred_height(forWidth);
+        return [natural, natural];
+    }
+});
+
+// Lyrics scroll too, and a wrapped line needs its natural height for the same
+// reason.
+const LyricsLine = GObject.registerClass(
+class HippocreneLyricsLine extends St.Label {
     vfunc_get_preferred_height(forWidth) {
         const [, natural] = super.vfunc_get_preferred_height(forWidth);
         return [natural, natural];
@@ -371,6 +384,21 @@ function _translateSpotifyStatus(msg) {
     }
 }
 
+function _lyricsErrorText(code) {
+    switch (code) {
+    case 'busy':
+        return _('Lyrics service is busy. Try again later.');
+    case 'timeout':
+        return _('Lyrics request timed out.');
+    case 'too-large':
+        return _('Lyrics response was too large.');
+    case 'bad-json':
+        return _('Lyrics response could not be read.');
+    default:
+        return _('Lyrics service unavailable.');
+    }
+}
+
 export class Card extends Emitter {
     constructor({model, sources, mixer, spotify = null, HeartIcon = null, makeCover,
         appSystem = null}) {
@@ -406,6 +434,26 @@ export class Card extends Emitter {
         // arrives fills its rows without rebuilding the list.
         this._queueSlots = new Map();
         this._queueTextures = new WeakMap();
+        // Lyrics: the client and the drawer are built only once a client is set.
+        this._lyrics = null;
+        this._lineIndexAt = null;
+        this._lyricsLink = null;
+        this._lyricsOpen = false;
+        this._lyricsAnimating = false;
+        this._lyricsDrawerToken = 0;
+        this._lyricsTimer = 0;
+        this._lyricsLines = [];
+        this._lyricsCurrent = -1;
+        this._lyricsRendered = null;
+        this._lyricsOffsets = null;
+        this._lyricsHoldUntil = 0;
+        this._lyricsPending = false;
+        this._lyricsAdj = null;
+        this._lyricsToggle = null;
+        this._lyricsChevron = null;
+        this._lyricsScroll = null;
+        this._lyricsBox = null;
+        this._lyricsDrawer = null;
         this._burstSig = '';
         this._rows = new Map();
         this._outputRows = new Map();
@@ -467,7 +515,7 @@ export class Card extends Emitter {
         return [
             this._info, this._timeline, this._controls, this._outputRow,
             this._footerRow, this._spotifyStatus, this._outputDrawer,
-            this._drawer, this._queueDrawer,
+            this._drawer, this._queueDrawer, this._lyricsDrawer,
         ].filter(Boolean);
     }
 
@@ -932,6 +980,7 @@ export class Card extends Emitter {
             this._closeDrawer(false);
             this._closeOutputDrawer(false);
             this._closeQueueDrawer(false);
+            this._closeLyricsDrawer(false);
             this._rowWriter.flush();
             return;
         }
@@ -1440,6 +1489,7 @@ export class Card extends Emitter {
         this._applyAccent();
 
         this._syncOutput();
+        this._syncLyricsTrack();
         this._syncFooter();
         if (this._open)
             this._syncRows();
@@ -1836,6 +1886,7 @@ export class Card extends Emitter {
         if (this._destroyed)
             return;
         this._stopTick();
+        this._lyricsSchedule();
         if (!this._shown)
             return;
         const model = this._model;
@@ -1861,13 +1912,17 @@ export class Card extends Emitter {
         const count = this._sources.entries.length;
         const showApps = count >= 2;
         const showQueue = Boolean(this._spotify?.available) && !this.isStream;
+        const showLyrics = this._lyricsAvailable();
+        // The app switcher takes the whole row only when it is alone.
+        const alone = showApps && !showQueue && !showLyrics;
         _set(this._footer, 'visible', showApps);
-        _set(this._footer, 'x_expand', showApps && !showQueue);
-        _set(this._footer, 'x_align',
-            showApps && !showQueue ? Clutter.ActorAlign.START : Clutter.ActorAlign.FILL);
+        _set(this._footer, 'x_expand', alone);
+        _set(this._footer, 'x_align', alone ? Clutter.ActorAlign.START : Clutter.ActorAlign.FILL);
         if (this._queueToggle)
             _set(this._queueToggle, 'visible', showQueue);
-        _set(this._footerRow, 'visible', showApps || showQueue);
+        if (this._lyricsToggle)
+            _set(this._lyricsToggle, 'visible', showLyrics);
+        _set(this._footerRow, 'visible', showApps || showQueue || showLyrics);
         const label = ngettext('%d app', '%d apps', count).format(count);
         _text(this._footerLabel, label);
         _set(this._footer, 'accessible_name', label);
@@ -1875,6 +1930,8 @@ export class Card extends Emitter {
             this._closeDrawer(true);
         if (!showQueue && this._queueOpen)
             this._closeQueueDrawer(false);
+        if (!showLyrics && this._lyricsOpen)
+            this._closeLyricsDrawer(false);
     }
 
     // ---------------------------------------------------------------- Spotify
@@ -2194,6 +2251,8 @@ export class Card extends Emitter {
             this._closeDrawer(false);
         if (this._outputOpen)
             this._closeOutputDrawer(false);
+        if (this._lyricsOpen)
+            this._closeLyricsDrawer(false);
         this._queueOpen = true;
         ++this._queueDrawerToken;
         this._queueChevron.icon_name = 'pan-up-symbolic';
@@ -2422,6 +2481,479 @@ export class Card extends Emitter {
         }
     }
 
+    // ----------------------------------------------------------------- lyrics
+
+    /**
+     * Gives the card the lyrics client, or null to remove everything lyrics
+     * built. `lineIndexAt` comes with the client so this file never imports the
+     * lyrics modules, which stay unloaded while lyrics are off.
+     */
+    setLyrics(client, lineIndexAt = null) {
+        if (this._destroyed)
+            return;
+        client = client && lineIndexAt ? client : null;
+        if (client === this._lyrics)
+            return;
+        this._unlinkLyrics();
+        this._lyrics = client;
+        this._lineIndexAt = client ? lineIndexAt : null;
+        if (client) {
+            this._ensureLyricsUi();
+            const onChanged = detachable(this, '_onLyrics');
+            this._lyricsLink = [client, client.connect('changed', onChanged), onChanged];
+            this._syncLyricsTrack();
+        } else {
+            this._destroyLyricsUi();
+        }
+        this._syncFooter();
+        this._emitResized();
+    }
+
+    // Closes the drawer, which tells the client to stop, and lets go of it.
+    _unlinkLyrics() {
+        if (this._lyricsOpen)
+            this._closeLyricsDrawer(false);
+        this._stopLyricsTimer();
+        const link = this._lyricsLink;
+        this._lyricsLink = null;
+        if (!link)
+            return;
+        const [client, id, fn] = link;
+        fn.detach();
+        client.disconnect(id);
+        client.setOpen(false);
+    }
+
+    _destroyLyricsUi() {
+        this._lyricsAdj?.disconnectObject(this);
+        this._lyricsAdj = null;
+        this._lyricsScroll?.disconnectObject(this);
+        this._lyricsDrawer?.disconnectObject(this);
+        this._lyricsDrawer?.remove_all_transitions();
+        this._lyricsDrawer?.destroy();
+        this._lyricsToggle?.destroy();
+        this._lyricsDrawer = null;
+        this._lyricsScroll = null;
+        this._lyricsBox = null;
+        this._lyricsToggle = null;
+        this._lyricsChevron = null;
+        this._lyricsLines = [];
+        this._lyricsRendered = null;
+        this._lyricsOffsets = null;
+    }
+
+    _ensureLyricsUi() {
+        if (this._lyricsToggle || this._destroyed || !this._root)
+            return;
+        this._lyricsChevron = new St.Icon({
+            icon_name: 'pan-down-symbolic',
+            style_class: 'hippocrene-icon',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        const label = new St.Label({
+            style_class: 'hippocrene-footer-label',
+            text: _('Lyrics'),
+            y_align: Clutter.ActorAlign.CENTER,
+            x_expand: true,
+            x_align: Clutter.ActorAlign.START,
+        });
+        label.clutter_text.single_line_mode = true;
+        label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+        this._lyricsToggle = new FlatButton({
+            style_class: 'hippocrene-footer hippocrene-lyrics-toggle',
+            can_focus: true,
+            reactive: true,
+            track_hover: true,
+            x_expand: true,
+            x_align: Clutter.ActorAlign.FILL,
+            accessible_name: _('Lyrics'),
+            visible: false,
+            child: _box({style: 'spacing: 8px;', x_expand: true}, [
+                new St.Icon({
+                    icon_name: 'format-justify-fill-symbolic',
+                    style_class: 'hippocrene-icon',
+                    y_align: Clutter.ActorAlign.CENTER,
+                }),
+                label,
+                this._lyricsChevron,
+            ]),
+        });
+        this._lyricsToggle.connect('clicked', () => {
+            if (this._lyricsOpen)
+                this._closeLyricsDrawer(true);
+            else
+                this._openLyricsDrawer(true);
+        });
+        // The queue toggle, once built, goes in front of it.
+        this._footerRow.insert_child_at_index(this._lyricsToggle, 0);
+
+        this._lyricsBox = new FlatBox({
+            style_class: 'hippocrene-lyrics-list',
+            vertical: true,
+            x_expand: true,
+        });
+        this._lyricsScroll = new St.ScrollView({
+            style_class: 'hippocrene-lyrics-scroll',
+            hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.AUTOMATIC,
+            overlay_scrollbars: true,
+            x_expand: true,
+        });
+        this._lyricsScroll.set_child(this._lyricsBox);
+        // A turn of the wheel is the owner reading ahead, so auto-scroll waits.
+        this._lyricsScroll.connectObject('scroll-event', () => {
+            this._lyricsHoldUntil = GLib.get_monotonic_time() + LYRICS_HOLD_US;
+            this._lyricsAdj?.remove_transition?.('value');
+            return Clutter.EVENT_PROPAGATE;
+        }, this);
+        this._lyricsAdj = this._lyricsScroll.vscroll.adjustment;
+        this._lyricsAdj.connectObject('changed', () => this._lyricsApplyPending(), this);
+        this._lyricsDrawer = new FlatWidget({
+            layout_manager: new Clutter.BinLayout(),
+            clip_to_allocation: true,
+            visible: false,
+            x_expand: true,
+        });
+        this._lyricsDrawer.add_child(this._lyricsScroll);
+        this._root.add_child(this._lyricsDrawer);
+    }
+
+    // The track to look up, or null for none. A stream has no lyrics.
+    _lyricsTrackInfo() {
+        const model = this._model;
+        if (!model || !model.entry || this.isStream)
+            return null;
+        const track = model.track;
+        const title = typeof track?.title === 'string' ? track.title.trim() : '';
+        const artist = typeof track?.artist === 'string' ? track.artist.trim() : '';
+        if (!title || !artist)
+            return null;
+        return {
+            title,
+            artist,
+            album: typeof track.album === 'string' ? track.album : '',
+            lengthUs: model.lengthUs,
+        };
+    }
+
+    _lyricsAvailable() {
+        return Boolean(this._lyrics) && this._lyricsTrackInfo() !== null;
+    }
+
+    _syncLyricsTrack() {
+        if (this._destroyed || !this._lyrics)
+            return;
+        this._lyrics.setTrack(this._lyricsTrackInfo());
+        this._lyrics.setOpen(this._shown && this._lyricsOpen);
+    }
+
+    _onLyrics() {
+        if (this._destroyed || !this._shown || !this._lyricsOpen)
+            return;
+        this._syncLyricsRows();
+    }
+
+    _openLyricsDrawer(animate) {
+        if (this._lyricsOpen || this._destroyed || !this._shown || !this._lyricsAvailable())
+            return;
+        if (this._open)
+            this._closeDrawer(false);
+        if (this._outputOpen)
+            this._closeOutputDrawer(false);
+        if (this._queueOpen)
+            this._closeQueueDrawer(false);
+        this._lyricsOpen = true;
+        ++this._lyricsDrawerToken;
+        this._lyricsChevron.icon_name = 'pan-up-symbolic';
+        this._lyricsToggle.add_accessible_state(Atk.StateType.EXPANDED);
+        this._lyricsDrawer.remove_all_transitions();
+        this._lyricsDrawer.show();
+        this._lyricsHoldUntil = 0;
+        this._lyricsOpenDoneFn ??= detachable(this, '_onLyricsOpened');
+        this._syncLyricsRows();
+        // Asking for the lyrics can answer at once, and then rebuild the rows.
+        this._lyrics.setOpen(true);
+        const animated = animate && _animated();
+        if (!animated) {
+            this._lyricsAnimating = false;
+            this._lyricsDrawer.set_height(-1);
+            this._emitResized();
+            return;
+        }
+        const target = this._lyricsDrawerTargetHeight();
+        this._lyricsAnimating = true;
+        this._lyricsDrawer.set_height(0);
+        this._lyricsDrawer.disconnectObject(this);
+        this._lyricsDrawer.connectObject('notify::height', () => this._emitResized(), this);
+        this._lyricsDrawer.ease({
+            height: target,
+            duration: DRAWER_MS,
+            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            onComplete: this._lyricsOpenDoneFn,
+        });
+    }
+
+    _lyricsDrawerTargetHeight() {
+        const innerW = this._root.width - 2 * Math.round(PADDING * _scale());
+        const [, pref] = this._lyricsScroll.get_preferred_height(innerW);
+        return Math.max(0, Math.ceil(pref));
+    }
+
+    _closeLyricsDrawer(animate) {
+        if (this._destroyed || (!this._lyricsOpen && !this._lyricsDrawer?.visible))
+            return;
+        this._lyricsOpen = false;
+        this._lyricsAnimating = false;
+        const token = ++this._lyricsDrawerToken;
+        this._stopLyricsTimer();
+        this._lyricsAdj?.remove_transition?.('value');
+        this._lyrics?.setOpen(false);
+        this._lyricsChevron.icon_name = 'pan-down-symbolic';
+        this._lyricsToggle.remove_accessible_state(Atk.StateType.EXPANDED);
+        this._lyricsCloseDoneFn ??= detachable(this, '_onLyricsClosed');
+        this._lyricsDrawer.remove_all_transitions();
+        if (animate && _animated() && this._shown) {
+            this._lyricsDrawer.set_height(this._lyricsDrawer.height);
+            this._lyricsDrawer.disconnectObject(this);
+            this._lyricsDrawer.connectObject('notify::height', () => this._emitResized(), this);
+            this._lyricsDrawer.ease({
+                height: 0,
+                duration: CLOSE_MS,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                onComplete: this._lyricsCloseDoneFn,
+            });
+            return;
+        }
+        this._finishLyricsClose(token);
+    }
+
+    _onLyricsOpened() {
+        if (!this._lyricsOpen || this._destroyed)
+            return;
+        this._lyricsAnimating = false;
+        this._lyricsDrawer.set_height(-1);
+        this._lyricsApplyPending();
+        this._emitResized();
+    }
+
+    _onLyricsClosed() {
+        if (!this._lyricsOpen && !this._destroyed)
+            this._finishLyricsClose(this._lyricsDrawerToken);
+    }
+
+    _finishLyricsClose(token) {
+        if (token !== this._lyricsDrawerToken || this._destroyed)
+            return;
+        this._lyricsAnimating = false;
+        this._lyricsDrawer.disconnectObject(this);
+        this._lyricsDrawer.hide();
+        this._lyricsDrawer.set_height(-1);
+        this._clearLyricsRows();
+        this._emitResized();
+    }
+
+    _clearLyricsRows() {
+        this._lyricsBox?.destroy_all_children();
+        this._lyricsLines = [];
+        this._lyricsCurrent = -1;
+        this._lyricsRendered = null;
+        this._lyricsOffsets = null;
+        this._lyricsPending = false;
+        if (this._lyricsAdj)
+            this._lyricsAdj.value = 0;
+    }
+
+    _lyricsMessage(text, withRetry = false) {
+        const label = new St.Label({
+            style_class: 'hippocrene-lyrics-empty',
+            text,
+            x_expand: true,
+        });
+        label.clutter_text.line_wrap = true;
+        this._lyricsBox.add_child(label);
+        _text(label, text, true);
+        if (!withRetry)
+            return;
+        const retry = new FlatButton({
+            style_class: 'hippocrene-lyrics-retry',
+            label: _('Try again'),
+            can_focus: true,
+            reactive: true,
+            track_hover: true,
+            x_align: Clutter.ActorAlign.START,
+            accessible_name: _('Try again'),
+        });
+        retry.connect('clicked', () => this._lyrics?.retry());
+        this._lyricsBox.add_child(retry);
+    }
+
+    // Builds the rows again only when what they show has changed. Each second
+    // of a song is a line highlight, never a rebuild.
+    _syncLyricsRows() {
+        if (!this._lyricsOpen || this._destroyed || !this._lyrics)
+            return;
+        const client = this._lyrics;
+        const state = client.state;
+        const lines = client.lines;
+        const code = client.errorCode;
+        const done = this._lyricsRendered;
+        if (done && done.state === state && done.lines === lines && done.code === code) {
+            this._lyricsSchedule();
+            return;
+        }
+        this._clearLyricsRows();
+        this._lyricsRendered = {state, lines, code};
+        const box = this._lyricsBox;
+        switch (state) {
+        case 'synced':
+        case 'plain': {
+            const synced = state === 'synced';
+            for (const {text} of lines) {
+                const line = new LyricsLine({
+                    style_class: text ? 'hippocrene-lyrics-line' : 'hippocrene-lyrics-line hippocrene-lyrics-gap',
+                    text: text || (synced ? '♪' : ''),
+                    x_expand: true,
+                    x_align: Clutter.ActorAlign.FILL,
+                });
+                line.clutter_text.line_wrap = true;
+                line.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+                if (text && _direction(text) === Clutter.TextDirection.RTL)
+                    line.add_style_class_name('hippocrene-text-rtl');
+                box.add_child(line);
+                // A new child takes its parent's direction, so this comes last.
+                if (text)
+                    _text(line, text, true);
+                this._lyricsLines.push(line);
+            }
+            this._lyricsPending = synced;
+            break;
+        }
+        case 'instrumental':
+            this._lyricsMessage(_('Instrumental'));
+            break;
+        case 'none':
+            this._lyricsMessage(_('No lyrics found'));
+            break;
+        case 'error':
+            this._lyricsMessage(_lyricsErrorText(code), true);
+            break;
+        default:
+            this._lyricsMessage(_('Loading lyrics…'));
+        }
+
+        if (this._lyricsAnimating && _animated()) {
+            const target = this._lyricsDrawerTargetHeight();
+            this._lyricsDrawer.remove_transition('height');
+            this._lyricsDrawer.ease({
+                height: target,
+                duration: 240,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                onComplete: this._lyricsOpenDoneFn,
+            });
+        } else {
+            this._lyricsAnimating = false;
+            this._lyricsDrawer.set_height(-1);
+        }
+        this._lyricsSchedule();
+        this._emitResized();
+    }
+
+    _stopLyricsTimer() {
+        if (this._lyricsTimer) {
+            GLib.source_remove(this._lyricsTimer);
+            this._lyricsTimer = 0;
+        }
+    }
+
+    // Highlights the line the song is on and wakes up again exactly when the
+    // next line starts. Nothing runs while paused, hidden, closed or unsynced.
+    _lyricsSchedule() {
+        this._stopLyricsTimer();
+        const client = this._lyrics;
+        if (this._destroyed || !client || !this._shown || !this._lyricsOpen ||
+            client.state !== 'synced' || this._lyricsLines.length === 0)
+            return;
+        const model = this._model;
+        const lines = client.lines;
+        const posMs = model.position() / 1000;
+        const index = this._lineIndexAt(lines, posMs);
+        this._lyricsHighlight(index);
+        const next = lines[index + 1];
+        if (!model.playing || !next)
+            return;
+        const rate = model.rate > 0 ? model.rate : 1;
+        const wait = Math.max(1, Math.ceil((next.ms - posMs) / rate) + 2);
+        this._lyricsTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, wait, () => {
+            this._lyricsTimer = 0;
+            this._lyricsSchedule();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _lyricsHighlight(index) {
+        if (index === this._lyricsCurrent)
+            return;
+        const lines = this._lyricsLines;
+        lines[this._lyricsCurrent]?.remove_style_class_name('hippocrene-lyrics-current');
+        // The offsets are measured with every line at its normal size.
+        this._lyricsMeasure();
+        this._lyricsCurrent = index;
+        lines[index]?.add_style_class_name('hippocrene-lyrics-current');
+        this._lyricsScrollToCurrent();
+    }
+
+    _lyricsWidth() {
+        const w = this._lyricsBox.width;
+        return w > 0 ? w : this._root.width - 2 * Math.round(PADDING * _scale());
+    }
+
+    _lyricsMeasure() {
+        if (this._lyricsOffsets)
+            return;
+        const width = this._lyricsWidth();
+        const offsets = [];
+        let y = 0;
+        for (const line of this._lyricsLines) {
+            offsets.push(y);
+            y += line.get_preferred_height(width)[1];
+        }
+        this._lyricsOffsets = offsets;
+    }
+
+    // The current line sits about a third down the drawer.
+    _lyricsScrollToCurrent() {
+        const adj = this._lyricsAdj;
+        const offset = this._lyricsOffsets?.[this._lyricsCurrent] ?? 0;
+        if (!adj || this._lyricsCurrent < 0)
+            return;
+        const held = GLib.get_monotonic_time() < this._lyricsHoldUntil;
+        const laidOut = adj.upper - adj.page_size > 0;
+        // Before the first layout the range is empty, so wait for it.
+        if (this._lyricsPending || !laidOut) {
+            this._lyricsPending = true;
+            if (!laidOut)
+                return;
+        }
+        if (held && !this._lyricsPending)
+            return;
+        const target = clamp(offset - adj.page_size / 3, 0, adj.upper - adj.page_size);
+        const jump = this._lyricsPending || !_animated() || !this._shown || this._lyricsAnimating;
+        adj.remove_transition?.('value');
+        if (jump)
+            adj.value = target;
+        else
+            adj.ease(target, {duration: LYRICS_SCROLL_MS, mode: Clutter.AnimationMode.EASE_OUT_CUBIC});
+        if (!this._lyricsAnimating)
+            this._lyricsPending = false;
+    }
+
+    // The drawer is still growing, or has not been laid out yet.
+    _lyricsApplyPending() {
+        if (this._destroyed || !this._lyricsPending || !this._lyricsOpen)
+            return;
+        this._lyricsScrollToCurrent();
+    }
+
     _emitResized() {
         if (this._destroyed || !this._root.get_stage())
             return;
@@ -2476,6 +3008,8 @@ export class Card extends Emitter {
             this._closeDrawer(false);
         if (this._queueOpen)
             this._closeQueueDrawer(false);
+        if (this._lyricsOpen)
+            this._closeLyricsDrawer(false);
         this._outputOpen = true;
         ++this._outputDrawerToken;
         this._outputChevron.icon_name = 'pan-up-symbolic';
@@ -2634,6 +3168,8 @@ export class Card extends Emitter {
             this._closeQueueDrawer(false);
         if (this._outputOpen)
             this._closeOutputDrawer(false);
+        if (this._lyricsOpen)
+            this._closeLyricsDrawer(false);
         this._open = true;
         const token = ++this._drawerToken;
         this._chevron.icon_name = 'pan-up-symbolic';
@@ -2875,6 +3411,7 @@ export class Card extends Emitter {
             this._mixerLink = null;
         }
         this._unlinkSpotify();
+        this._unlinkLyrics();
         this._queueSlots.clear();
         St.Settings.get().disconnectObject(this);
         St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
@@ -2884,6 +3421,9 @@ export class Card extends Emitter {
             this._drawer?.disconnectObject(this);
             this._outputDrawer?.disconnectObject(this);
             this._queueDrawer?.disconnectObject(this);
+            this._lyricsDrawer?.disconnectObject(this);
+            this._lyricsScroll?.disconnectObject(this);
+            this._lyricsAdj?.disconnectObject(this);
         }
         this._rowWriter?.destroy();
         this._rowWriter = null;
@@ -2901,6 +3441,10 @@ export class Card extends Emitter {
         this._queueOpenDoneFn = null;
         this._queueCloseDoneFn?.detach();
         this._queueCloseDoneFn = null;
+        this._lyricsOpenDoneFn?.detach();
+        this._lyricsOpenDoneFn = null;
+        this._lyricsCloseDoneFn?.detach();
+        this._lyricsCloseDoneFn = null;
         if (alive) {
             this._stopLikeBurst();
             this._hidePlayRing();
@@ -2947,10 +3491,15 @@ export class Card extends Emitter {
             this._drawer.remove_all_transitions();
             this._outputDrawer?.remove_all_transitions();
             this._queueDrawer?.remove_all_transitions();
+            this._lyricsDrawer?.remove_all_transitions();
+            this._lyricsAdj?.remove_transition?.('value');
             this._root.destroy();
         }
         this._rows.clear();
         this._outputRows.clear();
+        this._lyricsLines = [];
+        this._lyricsRendered = null;
+        this._lyricsOffsets = null;
         this._likeSparks = null;
         this.disconnectAll();
         for (const prop of ['_root', '_head', '_info', '_coverBin', '_coverTilt', '_title', '_subtitle',
@@ -2962,6 +3511,8 @@ export class Card extends Emitter {
             '_next', '_mute', '_volume', '_streamMute', '_streamVolume', '_footerRow', '_footer',
             '_footerLabel', '_chevron', '_queueToggle', '_queueLabel', '_queueChevron',
             '_spotifyStatus', '_drawer', '_drawerBox', '_queueDrawer', '_queueScroll', '_queueBox',
+            '_lyrics', '_lineIndexAt', '_lyricsToggle', '_lyricsChevron', '_lyricsScroll',
+            '_lyricsBox', '_lyricsDrawer', '_lyricsAdj',
             '_model', '_sources', '_mixer', '_spotify', '_HeartIcon'])
             this[prop] = null;
     }
