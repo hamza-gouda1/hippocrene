@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A cover that failed to load, for example during a short network drop, stayed missing until the card was opened again. It is now tried again after 2, 8 and 30 seconds, and whenever the network comes back.
 - The audio-levels reader could hang the test suite when a helper wrote faster than any real frame rate. It now reads at most every 10 ms, which never slows the real helper at 60 frames a second.
 
 ## [0.1.4] - 2026-12-04
