@@ -3,22 +3,36 @@
 
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import Soup from 'gi://Soup?version=3.0';
 
+import {createHttpClient as createStrictClient, makeError, readBytesAsync} from './http.js';
 import {
     DEFAULT_ALLOWED_ORIGINS, MAX_RESPONSE_BYTES, REQUEST_TIMEOUT_MS,
-    SPOTIFY_ACCOUNTS_ORIGIN, isAllowedUrl, isValidClientId, parseSpotifyError,
+    SPOTIFY_ACCOUNTS_ORIGIN, isValidClientId, parseSpotifyError,
 } from './spotifyLogic.js';
 
-const CHUNK_BYTES = 16384;
-const _decoder = new TextDecoder();
-const _encoder = new TextEncoder();
+export {makeError, readBytesAsync};
 
-export function makeError(code, message, extra = {}) {
-    const err = new Error(message);
-    err.code = code;
-    Object.assign(err, extra);
-    return err;
+// card.js matches these exact strings, so they must not change.
+const SPOTIFY_MESSAGES = Object.freeze({
+    'destroyed': 'HTTP client destroyed.',
+    'cancelled': 'Request cancelled.',
+    'disallowed-origin': ({url}) => `Blocked request to disallowed origin: ${url}`,
+    'bad-url': 'Invalid Spotify request URL.',
+    'redirect-blocked': ({status}) => `Blocked HTTP redirect (${status}).`,
+    'response-too-large': 'Spotify response exceeded size limit.',
+    'timeout': 'Spotify request timed out.',
+    'network-error': 'Network request failed.',
+});
+
+/** The strict client, set up for Spotify's origins, limits and messages. */
+export function createHttpClient({
+    allowedOrigins = DEFAULT_ALLOWED_ORIGINS,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+    maxBytes = MAX_RESPONSE_BYTES,
+} = {}) {
+    return createStrictClient({
+        allowedOrigins, timeoutMs, maxBytes, userAgent: 'Hippocrene', messages: SPOTIFY_MESSAGES,
+    });
 }
 
 export function sha256Bytes(text) {
@@ -27,157 +41,6 @@ export function sha256Bytes(text) {
     for (let i = 0; i < 32; i++)
         out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
     return out;
-}
-
-function sendAsync(session, msg, cancellable) {
-    return new Promise((resolve, reject) => {
-        session.send_async(msg, GLib.PRIORITY_DEFAULT, cancellable, (s, res) => {
-            try {
-                resolve(s.send_finish(res));
-            } catch (e) {
-                reject(e);
-            }
-        });
-    });
-}
-
-export function readBytesAsync(stream, size, cancellable) {
-    return new Promise((resolve, reject) => {
-        stream.read_bytes_async(size, GLib.PRIORITY_DEFAULT, cancellable, (s, res) => {
-            try {
-                resolve(s.read_bytes_finish(res));
-            } catch (e) {
-                reject(e);
-            }
-        });
-    });
-}
-
-/** Strict libsoup 3 client: origin allowlist, no redirects, bounded response & timeout. */
-export function createHttpClient({
-    allowedOrigins = DEFAULT_ALLOWED_ORIGINS,
-    timeoutMs = REQUEST_TIMEOUT_MS,
-    maxBytes = MAX_RESPONSE_BYTES,
-} = {}) {
-    let session = new Soup.Session({max_conns: 4, max_conns_per_host: 2});
-    session.set_user_agent('Hippocrene');
-
-    return {
-        async request({
-            method = 'GET',
-            url,
-            headers = {},
-            body = null,
-            contentType = 'application/x-www-form-urlencoded',
-            cancellable = null,
-        } = {}) {
-            if (!session)
-                throw makeError('cancelled', 'HTTP client destroyed.');
-            if (!isAllowedUrl(url, allowedOrigins))
-                throw makeError('disallowed-origin', `Blocked request to disallowed origin: ${url}`);
-            if (cancellable?.is_cancelled())
-                throw makeError('cancelled', 'Request cancelled.');
-
-            const msg = Soup.Message.new(method, url);
-            if (!msg)
-                throw makeError('bad-url', 'Invalid Spotify request URL.');
-            msg.add_flags(Soup.MessageFlags.NO_REDIRECT);
-            for (const [k, v] of Object.entries(headers)) {
-                if (v !== undefined && v !== null && v !== '')
-                    msg.request_headers.append(k, String(v));
-            }
-            if (body !== null && body !== undefined)
-                msg.set_request_body_from_bytes(contentType, new GLib.Bytes(_encoder.encode(String(body))));
-
-            const innerCancel = new Gio.Cancellable();
-            let timedOut = false;
-            let oversized = false;
-            const parentSig = cancellable
-                ? cancellable.connect(() => innerCancel.cancel())
-                : 0;
-            let timeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, timeoutMs, () => {
-                timeoutId = 0;
-                timedOut = true;
-                innerCancel.cancel();
-                return GLib.SOURCE_REMOVE;
-            });
-
-            let stream = null;
-            try {
-                stream = await sendAsync(session, msg, innerCancel);
-                // Read guint status-code property directly because GJS rejects HTTP
-                // status codes missing from Soup.Status (such as 429).
-                const status = msg.status_code;
-                if (status >= 300 && status < 400)
-                    throw makeError('redirect-blocked', `Blocked HTTP redirect (${status}).`, {status});
-
-                const chunks = [];
-                let total = 0;
-                while (true) {
-                    const bytes = await readBytesAsync(stream, CHUNK_BYTES, innerCancel);
-                    const chunk = bytes.get_data();
-                    if (!chunk || chunk.length === 0)
-                        break;
-                    total += chunk.length;
-                    if (total > maxBytes) {
-                        oversized = true;
-                        innerCancel.cancel();
-                        throw makeError('response-too-large', 'Spotify response exceeded size limit.', {status});
-                    }
-                    chunks.push(chunk);
-                }
-
-                const merged = new Uint8Array(total);
-                let offset = 0;
-                for (const c of chunks) {
-                    merged.set(c, offset);
-                    offset += c.length;
-                }
-                const respHeaders = msg.get_response_headers();
-                const retryAfter = respHeaders?.get_one('Retry-After') ?? '';
-                return {
-                    status,
-                    headers: {retryAfter},
-                    bodyText: _decoder.decode(merged),
-                };
-            } catch (e) {
-                if (oversized)
-                    throw makeError('response-too-large', 'Spotify response exceeded size limit.');
-                if (timedOut)
-                    throw makeError('timeout', 'Spotify request timed out.');
-                if (cancellable?.is_cancelled())
-                    throw makeError('cancelled', 'Request cancelled.');
-                if (e.code)
-                    throw e;
-                throw makeError('network-error', e.message ?? 'Network request failed.');
-            } finally {
-                if (timeoutId) {
-                    GLib.Source.remove(timeoutId);
-                    timeoutId = 0;
-                }
-                if (parentSig && cancellable)
-                    cancellable.disconnect(parentSig);
-                if (stream) {
-                    try {
-                        stream.close_async(GLib.PRIORITY_DEFAULT, null, (s, r) => {
-                            try {
-                                s.close_finish(r);
-                            } catch (_e) {
-                                // Already closed.
-                            }
-                        });
-                    } catch (_e) {
-                        // Already closed.
-                    }
-                }
-            }
-        },
-
-        destroy() {
-            session?.abort();
-            session = null;
-        },
-    };
 }
 
 export function encodeForm(fields) {
