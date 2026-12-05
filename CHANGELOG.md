@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-05
+
 ### Added
 
 - Lyrics in the card. With **Show lyrics** on in Preferences, a "Lyrics" drawer shows the song's lyrics from LRCLIB (lrclib.net) for any player. Time-synced lyrics highlight the current line and scroll with the song, right-to-left lines align right, and a manual scroll pauses the auto-scroll for a few seconds. It is off by default; when on, the song's title, artist, album and length are sent to lrclib.net only when the drawer is opened, once per song.
@@ -67,7 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional Spotify integration (`SpotifyHost`, `spotifyAuth.js`, `spotifyClient.js`, `spotifySecret.js`): Like button with spark burst and collapsed-by-default `"Up next"` queue drawer using PKCE with loopback callback (`http://127.0.0.1/callback`), async Secret Service (`libsecret`) token storage, and zero loaded modules or background activity when signed out.
 - User-local installer (`install.sh`), uninstaller (`uninstall.sh`), repeatable allowlisted zip packager (`tools/package.sh`), repository hygiene check (`tools/check-repo.sh`), unit tests (`tests/run.sh`), Preferences Broadway smoke test (`tools/qa/test-prefs.sh`), packaging tests (`tests/test-install.sh`), headless GNOME Shell QA harness (`tools/qa/run.sh`), translation template (`po/hippocrene.pot`), and Arabic translation (`po/ar.po`).
 
-[Unreleased]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.1...v0.1.2
