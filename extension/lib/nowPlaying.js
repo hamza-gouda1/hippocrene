@@ -13,6 +13,9 @@ const VOLUME_INTERVAL_MS = 33;
 // A track change this soon after previous() is shown as going backwards.
 const BACK_WINDOW_US = 3e6;
 const ART_RETRY_COOLDOWN_US = 5e6;
+// A cover that fails to load is tried again on its own this many times, after
+// these delays, so a short network drop does not leave the track without one.
+const ART_RETRY_MS = [2000, 8000, 30000];
 const NO_TRACK = Object.freeze({
     trackId: '', title: '', artist: '', album: '', artUrl: '', url: '', lengthUs: 0,
 });
@@ -24,8 +27,13 @@ function _clamp01(value) {
 const _monotonicNow = () => GLib.get_monotonic_time();
 
 export class NowPlaying extends Emitter {
+    /**
+     * @param {object} [options.network] a Gio.NetworkMonitor: a failed cover is
+     *   tried again when the network comes back
+     * @param {number[]} [options.artRetryMs] delays of the automatic cover retries
+     */
     constructor({sources, mixer, artwork, coverSize = 296,
-        now = _monotonicNow}) {
+        now = _monotonicNow, network = null, artRetryMs = ART_RETRY_MS}) {
         super();
         this._sources = sources;
         this._mixer = mixer;
@@ -53,6 +61,11 @@ export class NowPlaying extends Emitter {
         this._artKey = null;
         this._artFailedKey = null;
         this._artFailedAt = -Infinity;
+        this._artRetryMs = artRetryMs;
+        this._artRetries = 0;
+        this._artRetryId = 0;
+        this._network = network;
+        this._networkId = 0;
         this._cover = null;
         this._coverId = 0;
         this._direction = 1;
@@ -397,28 +410,68 @@ export class NowPlaying extends Emitter {
         this._queueChanged();
     }
 
-    /** Retries a failed artwork load when the user reopens the card. */
+    /** Retries a failed artwork load when the card opens or the network returns. */
     retryArtwork() {
+        if (this._destroyed || this._now() - this._artFailedAt < ART_RETRY_COOLDOWN_US)
+            return;
+        this._retryArt();
+    }
+
+    // Listens only while a cover is missing, so nothing runs in the usual case.
+    _watchNetwork(on) {
+        if (on && !this._networkId && this._network) {
+            this._networkId = this._network.connect('network-changed', (_m, available) => {
+                if (available)
+                    this.retryArtwork();
+            });
+        } else if (!on && this._networkId) {
+            this._network.disconnect(this._networkId);
+            this._networkId = 0;
+        }
+    }
+
+    _retryArt() {
         if (this._destroyed || !this._player || !this._artwork ||
             this._cover !== null || !this._track.artUrl)
             return;
         if (this._artFailedKey === null || this._artFailedKey !== this._artKey)
             return;
-        if (this._now() - this._artFailedAt < ART_RETRY_COOLDOWN_US)
-            return;
         this._artKey = null;
         this._artFailedKey = null;
-        this._updateArt(this._player, this._track, {trackChanged: true});
+        this._updateArt(this._player, this._track, {trackChanged: true, retry: true});
+    }
+
+    _scheduleArtRetry() {
+        if (this._artRetryId || this._artRetries >= this._artRetryMs.length)
+            return;
+        const delay = this._artRetryMs[this._artRetries++];
+        this._artRetryId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delay, () => {
+            this._artRetryId = 0;
+            this._retryArt();
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _clearArtRetry() {
+        if (this._artRetryId) {
+            GLib.source_remove(this._artRetryId);
+            this._artRetryId = 0;
+        }
     }
 
     // The old cover stays until the new one arrives or fails, so the two can
     // melt into each other. Only a track with no artwork at all clears it early.
-    _updateArt(player, track, {trackChanged = false} = {}) {
+    _updateArt(player, track, {trackChanged = false, retry = false} = {}) {
         const key = player ? artKey(track.artUrl, this._coverSize) : null;
         if (!trackChanged && key === null && player && this._cover !== null)
             return;
         if (key === this._artKey)
             return;
+        this._clearArtRetry();
+        if (!retry) {
+            this._artRetries = 0;
+            this._watchNetwork(false);
+        }
         this._artKey = key;
         this._artFailedKey = null;
         const token = ++this._artToken;
@@ -437,11 +490,14 @@ export class NowPlaying extends Emitter {
                 return;
             if (result?.pixbuf) {
                 this._artFailedKey = null;
+                this._watchNetwork(false);
                 this._setCover(result);
             } else {
                 this._artFailedKey = key;
                 this._artFailedAt = this._now();
                 this._setCover(null);
+                this._scheduleArtRetry();
+                this._watchNetwork(true);
             }
         });
     }
@@ -493,6 +549,9 @@ export class NowPlaying extends Emitter {
         this._artToken++;
         this._artKey = null;
         this._artFailedKey = null;
+        this._clearArtRetry();
+        this._watchNetwork(false);
+        this._network = null;
         for (const [owner, id, fn] of this._ids) {
             fn?.detach();
             owner.disconnect(id);

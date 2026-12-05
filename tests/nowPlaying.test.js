@@ -143,12 +143,13 @@ class FakeArtwork {
 
 const pix = name => ({pixbuf: {name}, palette: [[1, 0, 0], [0, 0, 0], [0, 1, 0]]});
 
-function make({player = new FakePlayer(), clock = {t: 1000 * S}} = {}) {
+function make({player = new FakePlayer(), clock = {t: 1000 * S}, artRetryMs,
+    network} = {}) {
     const sources = new FakeSources(player);
     const mixer = new FakeMixer();
     const artwork = new FakeArtwork();
     const model = new NowPlaying({sources, mixer, artwork, coverSize: 296,
-        now: () => clock.t});
+        now: () => clock.t, artRetryMs, network});
     return {player, sources, mixer, artwork, model, clock};
 }
 
@@ -752,7 +753,7 @@ test('same-track empty artUrl preserves loaded cover while track change clears i
 });
 
 test('retryArtwork retries a failed load only after cooldown', async () => {
-    const {model, player, artwork, clock} = make();
+    const {model, player, artwork, clock} = make({artRetryMs: []});
     artwork.loads[0].resolve(null);
     await settle();
     eq(model.cover, null);
@@ -768,6 +769,128 @@ test('retryArtwork retries a failed load only after cooldown', async () => {
     artwork.loads[1].resolve(pix('recovered'));
     await settle();
     eq(model.cover?.pixbuf?.name, 'recovered');
+    model.destroy();
+});
+
+const listeners = emitter => emitter._signals?.get('network-changed')?.size ?? 0;
+
+test('a failed cover is retried on its own and then appears', async () => {
+    const {model, artwork} = make({artRetryMs: [20, 40]});
+    artwork.loads[0].resolve(null);
+    await settle();
+    eq(model.cover, null);
+    await waitFor(() => artwork.loads.length === 2, 1000, 'automatic retry');
+    eq(artwork.loads[1].url, 'file:///one.png', 'same url is retried');
+    artwork.loads[1].resolve(pix('back'));
+    await settle();
+    eq(model.cover?.pixbuf?.name, 'back');
+    await sleep(120);
+    eq(artwork.loads.length, 2, 'no more loads after success');
+    model.destroy();
+});
+
+test('automatic retries stop after the last delay', async () => {
+    const {model, artwork} = make({artRetryMs: [20, 40]});
+    artwork.loads[0].resolve(null);
+    await waitFor(() => artwork.loads.length === 2, 1000, 'first retry');
+    artwork.loads[1].resolve(null);
+    await waitFor(() => artwork.loads.length === 3, 1000, 'second retry');
+    artwork.loads[2].resolve(null);
+    await sleep(200);
+    eq(artwork.loads.length, 3, 'one load and two retries only');
+    eq(model.cover, null);
+    model.destroy();
+});
+
+test('a track change cancels a pending retry and gets a fresh budget', async () => {
+    const {model, player, artwork} = make({artRetryMs: [20, 40]});
+    artwork.loads[0].resolve(null);
+    await waitFor(() => artwork.loads.length === 2, 1000, 'first retry');
+    artwork.loads[1].resolve(null);
+    await settle();
+    player.update(p => {
+        p.track = {...p.track, trackId: '/t/2', artUrl: 'file:///two.png'};
+    });
+    eq(artwork.loads.length, 3, 'new track loads at once');
+    eq(artwork.loads[2].url, 'file:///two.png');
+    await sleep(120);
+    eq(artwork.loads.length, 3, 'old pending retry never fires');
+    artwork.loads[2].resolve(null);
+    await waitFor(() => artwork.loads.length === 4, 1000, 'new track retry 1');
+    artwork.loads[3].resolve(null);
+    await waitFor(() => artwork.loads.length === 5, 1000, 'new track retry 2');
+    artwork.loads[4].resolve(null);
+    await sleep(150);
+    eq(artwork.loads.length, 5, 'new track also stops after two retries');
+    eq(artwork.loads.slice(2).every(l => l.url === 'file:///two.png'), true,
+        'only the new url is loaded');
+    model.destroy();
+});
+
+test('destroy cancels a pending retry', async () => {
+    const {model, artwork} = make({artRetryMs: [30]});
+    artwork.loads[0].resolve(null);
+    await settle();
+    model.destroy();
+    await sleep(120);
+    eq(artwork.loads.length, 1, 'no load after destroy');
+});
+
+test('network coming back retries a failed cover once past the cooldown', async () => {
+    const network = new EventEmitter();
+    const {model, artwork, clock} = make({artRetryMs: [], network});
+    eq(listeners(network), 0, 'no listener while the cover loads');
+    artwork.loads[0].resolve(null);
+    await settle();
+    eq(listeners(network), 1, 'listens once the cover failed');
+    network.emit('network-changed', true);
+    eq(artwork.loads.length, 1, 'within cooldown does nothing');
+    clock.t += 6 * S;
+    network.emit('network-changed', false);
+    eq(artwork.loads.length, 1, 'network going away does nothing');
+    network.emit('network-changed', true);
+    eq(artwork.loads.length, 2, 'network back reloads');
+    eq(artwork.loads[1].url, 'file:///one.png');
+    network.emit('network-changed', true);
+    eq(artwork.loads.length, 2, 'a load in flight is not repeated');
+    artwork.loads[1].resolve(pix('ok'));
+    await settle();
+    clock.t += 6 * S;
+    network.emit('network-changed', true);
+    eq(artwork.loads.length, 2, 'nothing to retry after success');
+    eq(listeners(network), 0, 'listener removed after success');
+    model.destroy();
+});
+
+test('a track change or destroy stops listening to the network', async () => {
+    const network = new EventEmitter();
+    const {model, player, artwork} = make({artRetryMs: [], network});
+    artwork.loads[0].resolve(null);
+    await settle();
+    eq(listeners(network), 1);
+    player.update(p => {
+        p.track = {...p.track, trackId: '/t/2', artUrl: 'file:///two.png'};
+    });
+    eq(listeners(network), 0, 'removed on track change');
+    artwork.loads[1].resolve(null);
+    await settle();
+    eq(listeners(network), 1);
+    model.destroy();
+    eq(listeners(network), 0, 'removed on destroy');
+});
+
+test('retryArtwork replaces a pending automatic retry', async () => {
+    const {model, artwork, clock} = make({artRetryMs: [80, 80]});
+    artwork.loads[0].resolve(null);
+    await settle();
+    clock.t += 6 * S;
+    model.retryArtwork();
+    eq(artwork.loads.length, 2, 'card open reloads at once');
+    await sleep(200);
+    eq(artwork.loads.length, 2, 'pending timer was replaced');
+    artwork.loads[1].resolve(pix('late'));
+    await settle();
+    eq(model.cover?.pixbuf?.name, 'late');
     model.destroy();
 });
 

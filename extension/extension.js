@@ -182,6 +182,7 @@ export default class HippocreneExtension extends Extension {
         }));
         const model = add(new NowPlaying({
             sources, mixer, artwork, coverSize: COVER_SIZE * scale,
+            network: Gio.NetworkMonitor.get_default(),
         }));
         const spotify = add(new SpotifyHost({settings}));
         const lyrics = add(new LyricsHost({settings}));
