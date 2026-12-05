@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Lyrics in the card. With **Show lyrics** on in Preferences, a "Lyrics" drawer shows the song's lyrics from LRCLIB (lrclib.net) for any player. Time-synced lyrics highlight the current line and scroll with the song, right-to-left lines align right, and a manual scroll pauses the auto-scroll for a few seconds. It is off by default; when on, the song's title, artist, album and length are sent to lrclib.net only when the drawer is opened, once per song.
+
+### Fixed
+
+- The audio-levels reader could hang the test suite when a helper wrote faster than any real frame rate. It now reads at most every 10 ms, which never slows the real helper at 60 frames a second.
+
 ## [0.1.4] - 2026-12-04
 
 ### Fixed

@@ -22,6 +22,7 @@ In Greek myth, Hippocrene is the spring on Mount Helicon that burst open when Pe
 - **Arabic & RTL support:** Text is rendered with Pango shaping without splitting strings into individual characters, keeping Arabic letter joining, directional alignment, and RTL panel mirroring intact.
 - **Preferences (`prefs.js`):** Configure Motion (`Full` / `Calm`), top-bar title width (`80–320 px`), a recordable global card-toggle shortcut with live GNOME conflict warnings (unset by default), *Hide GNOME's own media controls* (off by default; restores cleanly if toggled off, disabled, or unsupported), and optional *React to sound*.
 - **Optional Spotify extras:** When enabled by signing in with your own Spotify Developer Client ID, adds an optimistic Like heart with spark burst and a collapsed-by-default `"Up next"` queue drawer with album covers inside the card. When signed out, no Spotify modules, timers, processes, or requests load or run.
+- **Optional lyrics:** With **Show lyrics** on in Preferences, a collapsed-by-default `"Lyrics"` drawer in the card shows the song's lyrics from [LRCLIB](https://lrclib.net), for any player. Time-synced lyrics highlight the current line and scroll with the song; Arabic and other right-to-left lines align right. Off by default; while off, no lyrics code loads and nothing is sent.
 
 ## Compatibility
 
@@ -99,6 +100,7 @@ Spotify UI elements (`Like` heart and `"Up next"` queue) appear **only** while y
 - **Speaker output only:** The Rust helper passes only the constant source `@DEFAULT_MONITOR@` to `libpulse-simple`. No CLI flag, environment variable, or fallback can request a microphone.
 - **Why GNOME shows the microphone icon:** GNOME Shell displays its orange microphone privacy indicator whenever any PulseAudio/PipeWire stream opens a recording monitor, including loopback speaker monitors. Hippocrene never imitates another app ID or patches GNOME Shell's privacy indicator to hide it.
 - **Zero retention:** Audio stays inside a single reused buffer and is overwritten on every read. Only three 8-bit frequency levels (`bass`, `mid`, `treble`) leave the helper over stdout. Nothing is recorded, logged, or uploaded.
+- **Lyrics are OFF by default.** With **Show lyrics** on, opening the Lyrics drawer sends the song's title, artist, album and length to `https://lrclib.net`, once per song (the last 8 answers are kept in memory). Nothing is sent while the drawer is closed, and no account, cookie or identifier is involved.
 - **No telemetry:** Hippocrene makes no update checks, analytics calls, or unsolicited network requests. Cover URLs over `http:`/`https:` are validated against public-IP/SSRF rules and decoded off-thread in `gdk-pixbuf-thumbnailer`.
 
 ## Measured performance

@@ -25,3 +25,7 @@ Hippocrene is designed to handle untrusted metadata, untrusted image URLs, optio
   - Tokens are stored exclusively via async `libsecret` (`Secret Service`) calls with **zero file fallback**. If Secret Service is unavailable or locked, sign-in stays unavailable.
   - HTTP requests allow HTTPS exclusively to `https://accounts.spotify.com` and `https://api.spotify.com` with `Soup.MessageFlags.NO_REDIRECT`, 10 s timeout, and a 256 KiB response limit.
   - Queue covers load only from `https://i.scdn.co`, Spotify's image host, and only while the queue is open. They go through the artwork loader above and carry no token.
+- **Optional lyrics (`extension/lib/lyrics.js`, `lyricsLogic.js`, `http.js`):**
+  - `lyrics-enabled` is **off** by default. While it is off the Shell imports none of these modules and holds no session, timer or request.
+  - Requests go only to `https://lrclib.net` (`/api/get`, `/api/search`), only while the card is shown with its Lyrics drawer open, and carry only the song's title, artist, album and length, with no credentials or cookies.
+  - The shared strict client (`http.js`) allows HTTPS to the listed origins only, follows no redirects, times out after 10 s and stops reading at 256 KiB. Lyrics text is parsed with bounded patterns, capped at 500 lines of 300 characters, and shown as plain text, never as Pango markup.
