@@ -4,8 +4,9 @@
 import {
     SpringRect, Waves, FramePacer, Envelope, approach, coverTilt, easeOutExpo,
     evaluateThrow, foldTime, interpolateFlightRect, lerpPlayPolygons, needsFastPacing,
-    normalizeNotchRect, PAUSE_POLYGONS, PLAY_POLYGONS, pourStream, TEXT_SLIDE_DELAY_BASE_MS,
-    TEXT_SLIDE_DURATION_MS, TEXT_SLIDE_STAGGER_MS, trackTextSlide, WAVE_COUNT,
+    normalizeNotchRect, PAUSE_POLYGONS, PLAY_POLYGONS, pourStream, shouldSkipDrop,
+    TEXT_SLIDE_DELAY_BASE_MS, TEXT_SLIDE_DURATION_MS, TEXT_SLIDE_STAGGER_MS,
+    trackTextSlide, WAVE_COUNT,
 } from '../extension/lib/motionLogic.js';
 import {check, finish} from './support/check.js';
 
@@ -359,6 +360,16 @@ check(approach(0, 0.1) === 0 && approach(5, 0) === 0 && approach(5, -1) === 0 &&
     check(normalizeNotchRect(null) === null &&
         normalizeNotchRect({x: 0, y: 0, width: 0, height: 40}) === null,
     'ignores null and zero-width rects');
+}
+
+{   // shouldSkipDrop skips droplet seed only when body is already larger than dropSize
+    check(!shouldSkipDrop(20, 20, 68), 'closed seed uses drop phase');
+    check(!shouldSkipDrop(68, 68, 68), 'equal to dropSize still uses drop phase');
+    check(shouldSkipDrop(160, 120, 68), 'reopening large closing body skips drop phase');
+    check(shouldSkipDrop(100, 40, 68), 'wide closing body skips drop phase');
+    check(shouldSkipDrop(40, 100, 68), 'tall closing body skips drop phase');
+    check(!shouldSkipDrop(NaN, 100, 68) && !shouldSkipDrop(100, 100, 0),
+        'invalid dimensions return false');
 }
 
 finish('motionLogic');

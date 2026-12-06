@@ -41,6 +41,14 @@ export function needsFastPacing({
     return Boolean(isOpen || pouring || !bodySettled || wavesActive || notchActive);
 }
 
+/** Whether reopening should skip the initial droplet phase and carry momentum forward. */
+export function shouldSkipDrop(bodyWidth, bodyHeight, dropSize) {
+    if (!Number.isFinite(bodyWidth) || !Number.isFinite(bodyHeight) ||
+        !Number.isFinite(dropSize) || !(dropSize > 0))
+        return false;
+    return bodyWidth > dropSize || bodyHeight > dropSize;
+}
+
 /** Clamps a panel anchor rect inside panel margins when relayout reads unconstrained height. */
 export function normalizeNotchRect(rect, {
     panelY = 0,

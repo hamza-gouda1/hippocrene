@@ -9,7 +9,7 @@ import St from 'gi://St';
 
 import {
     FramePacer, pourStream, SpringRect, WAVE_COUNT, Waves, approach, clamp, foldTime,
-    needsFastPacing,
+    needsFastPacing, shouldSkipDrop,
 } from './motionLogic.js';
 import {DECLARATIONS, FRAGMENT} from './shaders.js';
 import {DEFAULT_PALETTE} from './palette.js';
@@ -183,6 +183,7 @@ export class Liquid {
         this._motion = 0;
         this._stream = 0;
         this._snapRippled = true;
+        this._skipDrop = false;
         this._gain = 0;
         this._playing = false;
         this._calm = false;
@@ -275,9 +276,11 @@ export class Liquid {
             return;
         this._card = {...rect};
         if (opening) {
-            this._since = 0;
+            const skipDrop = shouldSkipDrop(this._body.pos[2], this._body.pos[3], DROP_SIZE);
+            this._skipDrop = skipDrop;
+            this._since = skipDrop ? SNAP_SECONDS : 0;
             this._stream = 0;
-            this._snapRippled = false;
+            this._snapRippled = skipDrop;
             this._pacer.setRate(OPEN_FPS);
             this._pacer.reset();
         }
@@ -297,6 +300,7 @@ export class Liquid {
         this._since = 0;
         this._stream = 0;
         this._snapRippled = true;
+        this._skipDrop = false;
         if (!this._animated) {
             this._jump();
         } else {
@@ -368,6 +372,7 @@ export class Liquid {
         this._waves = null;
         this._paceState = null;
         this._notchActive = 0;
+        this._skipDrop = false;
     }
 
     get _animated() {
@@ -402,6 +407,7 @@ export class Liquid {
     _jump() {
         this._since = POUR_SECONDS;
         this._notchActive = 0;
+        this._skipDrop = false;
         this._motion = 0;
         this._stream = 0;
         this._snapRippled = true;
@@ -528,8 +534,11 @@ export class Liquid {
         this._aim();
         const pouring = this._since < POUR_SECONDS;
         const damping = this._card ? DAMPING_OPEN : DAMPING_CLOSE;
+        const prevY = this._body.pos[1];
         this._body.step(dt, this._card && !pouring ? FIRM : STIFFNESS, damping);
-        if (this._card && this._since >= DROP_SECONDS && this._body.pos[1] < this._card.y) {
+        if (this._card && this._since >= DROP_SECONDS &&
+            (!this._skipDrop || prevY >= this._card.y - 0.05) &&
+            this._body.pos[1] < this._card.y) {
             this._body.pos[1] = this._card.y;
             if (this._body.vel[1] < 0)
                 this._body.vel[1] = 0;
