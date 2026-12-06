@@ -701,7 +701,8 @@ export class Notch {
         if (isOpen)
             this._spotify?.setCardOpen(true);
         this._fitTitle();
-        for (const row of [this._card._head, ...this._card.entranceActors]) {
+        for (const row of [this._card._head, ...this._card.actor.get_children(),
+            ...this._card.entranceActors]) {
             if (!row)
                 continue;
             row.remove_transition('opacity');

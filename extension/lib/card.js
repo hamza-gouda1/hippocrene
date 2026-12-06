@@ -869,6 +869,10 @@ export class Card extends Emitter {
         this._outputDrawer.add_child(this._outputDrawerBox);
         this._outputDrawerBox.x_expand = true;
 
+        this._outputSection = new FlatBox({vertical: true, x_expand: true, visible: false});
+        this._outputSection.add_child(this._outputRow);
+        this._outputSection.add_child(this._outputDrawer);
+
         // Footer (Spotify Like / Queue widgets are built lazily only once signed in)
         this._queueLabel = null;
         this._queueChevron = null;
@@ -921,8 +925,12 @@ export class Card extends Emitter {
         this._drawer.add_child(this._drawerBox);
         this._drawerBox.x_expand = true;
 
-        for (const part of [this._head, this._timeline, this._controls, this._outputRow,
-            this._outputDrawer, this._footerRow, this._drawer])
+        this._footerSection = new FlatBox({vertical: true, x_expand: true, visible: false});
+        this._footerSection.add_child(this._footerRow);
+        this._footerSection.add_child(this._drawer);
+
+        for (const part of [this._head, this._timeline, this._controls,
+            this._outputSection, this._footerSection])
             this._root.add_child(part);
 
         this._textSlidePacer = null;
@@ -1923,6 +1931,8 @@ export class Card extends Emitter {
         if (this._lyricsToggle)
             _set(this._lyricsToggle, 'visible', showLyrics);
         _set(this._footerRow, 'visible', showApps || showQueue || showLyrics);
+        _set(this._footerSection, 'visible',
+            showApps || showQueue || showLyrics || Boolean(this._spotifyStatus?.visible));
         const label = ngettext('%d app', '%d apps', count).format(count);
         _text(this._footerLabel, label);
         _set(this._footer, 'accessible_name', label);
@@ -2062,8 +2072,8 @@ export class Card extends Emitter {
         });
         this._spotifyStatus.clutter_text.line_wrap = true;
         this._spotifyStatus.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        const footIndex = this._root.get_children().indexOf(this._footerRow);
-        this._root.insert_child_at_index(this._spotifyStatus, footIndex + 1);
+        const footIndex = this._footerSection.get_children().indexOf(this._footerRow);
+        this._footerSection.insert_child_at_index(this._spotifyStatus, footIndex + 1);
 
         this._queueBox = new FlatBox({
             style_class: 'hippocrene-queue-list',
@@ -2085,7 +2095,7 @@ export class Card extends Emitter {
             x_expand: true,
         });
         this._queueDrawer.add_child(this._queueScroll);
-        this._root.add_child(this._queueDrawer);
+        this._footerSection.add_child(this._queueDrawer);
     }
 
     _onLike() {
@@ -2615,7 +2625,7 @@ export class Card extends Emitter {
             x_expand: true,
         });
         this._lyricsDrawer.add_child(this._lyricsScroll);
-        this._root.add_child(this._lyricsDrawer);
+        this._footerSection.add_child(this._lyricsDrawer);
     }
 
     // The track to look up, or null for none. A stream has no lyrics.
@@ -2977,6 +2987,7 @@ export class Card extends Emitter {
         const active = this._mixer?.activeOutput ?? null;
         const show = active !== null;
         _set(this._outputRow, 'visible', show);
+        _set(this._outputSection, 'visible', show);
         if (!show) {
             if (this._outputOpen)
                 this._closeOutputDrawer(false);
@@ -3017,8 +3028,8 @@ export class Card extends Emitter {
         this._outputDrawer.remove_all_transitions();
         this._outputDrawer.show();
         this._syncOutputRows();
-        const target = this._outputDrawerBox.get_preferred_height(this._root.width -
-            2 * Math.round(PADDING * _scale()))[1];
+        const target = Math.ceil(this._outputDrawerBox.get_preferred_height(this._root.width -
+            2 * Math.round(PADDING * _scale()))[1]);
         const animated = animate && _animated();
         if (!animated) {
             this._outputDrawer.set_height(-1);
@@ -3062,8 +3073,10 @@ export class Card extends Emitter {
     }
 
     _onOutputDrawerOpened() {
-        if (this._outputOpen && !this._destroyed)
+        if (this._outputOpen && !this._destroyed) {
             this._outputDrawer.set_height(-1);
+            this._emitResized();
+        }
     }
 
     _onOutputDrawerClosed() {
@@ -3179,8 +3192,8 @@ export class Card extends Emitter {
         this._drawer.remove_all_transitions();
         this._drawer.show();
         this._syncRows();
-        const target = this._drawerBox.get_preferred_height(this._root.width -
-            2 * Math.round(PADDING * _scale()))[1];
+        const target = Math.ceil(this._drawerBox.get_preferred_height(this._root.width -
+            2 * Math.round(PADDING * _scale()))[1]);
         const animated = animate && _animated();
         const rows = [...this._rows.values()];
         if (!animated) {
@@ -3241,8 +3254,10 @@ export class Card extends Emitter {
     }
 
     _onDrawerOpened() {
-        if (this._open && !this._destroyed)
+        if (this._open && !this._destroyed) {
             this._drawer.set_height(-1);
+            this._emitResized();
+        }
     }
 
     _onDrawerClosed() {
@@ -3505,10 +3520,10 @@ export class Card extends Emitter {
         for (const prop of ['_root', '_head', '_info', '_coverBin', '_coverTilt', '_title', '_subtitle',
             '_appRow', '_appIcon', '_appName', '_appLink', '_appSystem', '_resolvedApp', '_likeWrap', '_like', '_sparkLayer',
             '_timeline', '_elapsed', '_total', '_controls', '_left', '_middle', '_right', '_streamRow',
-            '_outputRow', '_outputButton', '_outputIcon', '_outputLabel', '_outputChevron',
+            '_outputSection', '_outputRow', '_outputButton', '_outputIcon', '_outputLabel', '_outputChevron',
             '_outputDrawer', '_outputDrawerBox',
             '_play', '_playRing', '_playRingRgb', '_shuffle', '_repeat', '_prev', '_back', '_forward',
-            '_next', '_mute', '_volume', '_streamMute', '_streamVolume', '_footerRow', '_footer',
+            '_next', '_mute', '_volume', '_streamMute', '_streamVolume', '_footerSection', '_footerRow', '_footer',
             '_footerLabel', '_chevron', '_queueToggle', '_queueLabel', '_queueChevron',
             '_spotifyStatus', '_drawer', '_drawerBox', '_queueDrawer', '_queueScroll', '_queueBox',
             '_lyrics', '_lineIndexAt', '_lyricsToggle', '_lyricsChevron', '_lyricsScroll',
