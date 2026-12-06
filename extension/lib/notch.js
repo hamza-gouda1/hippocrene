@@ -18,7 +18,7 @@ import {Card} from './card.js';
 import {Cover} from './cover.js';
 import {CoverFlight} from './coverFlight.js';
 import {Liquid} from './liquid.js';
-import {Envelope, clamp} from './motionLogic.js';
+import {Envelope, clamp, normalizeNotchRect} from './motionLogic.js';
 import {fitNotchTitle} from './notchTitleLogic.js';
 import {detachable, installSafeEmitter} from './signals.js';
 
@@ -189,6 +189,8 @@ export class Notch {
         this._pendingFlightTimer = 0;
         this._openFlightRetries = 0;
         this._lastCardCoverRect = null;
+        this._anchorAlloc = null;
+        this._holderPos = null;
         this._detachables = [];
         this._onBeforeCloseFn = this._det('_onBeforeMenuClose');
         this._flightEndFn = this._det('_onFlightEnd');
@@ -274,6 +276,8 @@ export class Notch {
         this._clearPendingFlightTimer();
         this._openFlightRetries = 0;
         this._lastCardCoverRect = null;
+        this._anchorAlloc = null;
+        this._holderPos = null;
         this._flight?.destroy();
         this._flight = null;
         this._onBeforeCloseFn = null;
@@ -282,7 +286,7 @@ export class Notch {
         this._cardCoverRectFn = null;
         this._levels.stop();
         for (const object of [this._model, this._mixer, this._settings,
-            this._anchor, this._themeContext, Main.layoutManager, this._button,
+            this._anchor, this._holder, this._themeContext, Main.layoutManager, this._button,
             this._button.menu, this._button.menu.actor, this._ring, this._title,
             this._card, this._card.actor])
             object?.disconnectObject(this);
@@ -447,20 +451,45 @@ export class Notch {
             'changed::live-levels', () => this._syncLevels(),
             'changed::title-width', () => this._fitTitle(), this);
         this._anchor.connectObject(
-            'notify::allocation', () => this._queueSync(),
+            'notify::allocation', () => {
+                if (this._anchor?.mapped && this._anchor.has_allocation()) {
+                    const rect = _measureStageRect(this._anchor);
+                    if (rect)
+                        this._anchorAlloc = rect;
+                }
+                this._queueSync();
+            },
+            'style-changed', () => {
+                this._anchorAlloc = null;
+                this._holderPos = null;
+                this._queueSync();
+            },
             // Other extensions insert at index 0, and the liquid must stay
             // behind their indicators too.
             'child-added', () => {
                 if (this._anchor.get_first_child() !== this._holder)
                     this._anchor.set_child_at_index(this._holder, 0);
             }, this);
+        this._holder.connectObject('notify::allocation', () => {
+            if (this._holder?.mapped && this._holder.has_allocation()) {
+                const [hx, hy] = this._holder.get_transformed_position();
+                if (Number.isFinite(hx) && Number.isFinite(hy))
+                    this._holderPos = [hx, hy];
+            }
+            this._queueSync();
+        }, this);
         this._themeContext = St.ThemeContext.get_for_stage(global.stage);
         this._themeContext.connectObject('notify::scale-factor', () => {
+            this._anchorAlloc = null;
+            this._holderPos = null;
             this._fitTitle();
             this._queueSync();
         }, this);
-        Main.layoutManager.connectObject('monitors-changed',
-            () => this._queueSync(), this);
+        Main.layoutManager.connectObject('monitors-changed', () => {
+            this._anchorAlloc = null;
+            this._holderPos = null;
+            this._queueSync();
+        }, this);
         this._card.actor.connectObject(
             'notify::allocation', () => this._queueSync(),
             'notify::mapped', () => this._queueSync(),
@@ -751,10 +780,35 @@ export class Notch {
                 mode: Clutter.AnimationMode.EASE_OUT_EXPO,
             });
         });
-        const [x, y] = this._anchor.get_transformed_position();
-        const [width, height] = this._anchor.get_transformed_size();
-        this._ripple(x + width / 2, y + height / 2, 0.8);
+        const r = this._readAnchorRect();
+        if (r)
+            this._ripple(r.x + r.width / 2, r.y + r.height / 2, 0.8);
         this._queueSync();
+    }
+
+    _readAnchorRect() {
+        let raw = null;
+        if (this._anchor?.mapped) {
+            if (this._anchor.has_allocation()) {
+                raw = _measureStageRect(this._anchor);
+                if (raw)
+                    this._anchorAlloc = raw;
+            } else {
+                this._queueSync();
+                raw = this._anchorAlloc ? {...this._anchorAlloc} : null;
+            }
+        }
+        if (!raw)
+            return null;
+        const panelY = Main.panel.get_transformed_position()[1];
+        const themeNode = this._anchor.get_stage() ? this._anchor.get_theme_node() : null;
+        return normalizeNotchRect(raw, {
+            panelY: Number.isFinite(panelY) ? panelY : 0,
+            panelHeight: Main.panel.height,
+            marginTop: themeNode?.get_margin(St.Side.TOP) ?? 0,
+            marginBottom: themeNode?.get_margin(St.Side.BOTTOM) ?? 0,
+            fullHeightInset: FULL_HEIGHT_INSET * (this._themeContext?.scale_factor ?? 1),
+        });
     }
 
     _ripple(x, y, power) {
@@ -780,19 +834,23 @@ export class Notch {
             this._retryPendingOpenFlight();
             return;
         }
-        const [hx, hy] = this._holder.get_transformed_position();
-        if (Number.isFinite(hx) && Number.isFinite(hy))
-            this._liquid.setOrigin(hx, hy);
-        const notch = _measureStageRect(this._anchor);
+        let holderPos = null;
+        if (this._holder.has_allocation()) {
+            const [hx, hy] = this._holder.get_transformed_position();
+            if (Number.isFinite(hx) && Number.isFinite(hy)) {
+                holderPos = [hx, hy];
+                this._holderPos = holderPos;
+            }
+        } else {
+            this._queueSync();
+            holderPos = this._holderPos;
+        }
+        if (holderPos)
+            this._liquid.setOrigin(holderPos[0], holderPos[1]);
+        const notch = this._readAnchorRect();
         if (!notch) {
             this._retryPendingOpenFlight();
             return;
-        }
-        // Themes without floating groups stretch the box over the whole bar.
-        if (notch.height >= Main.panel.height - 1) {
-            const inset = FULL_HEIGHT_INSET * this._themeContext.scale_factor;
-            notch.y += inset;
-            notch.height -= 2 * inset;
         }
         this._liquid.setNotch(notch);
 

@@ -41,6 +41,39 @@ export function needsFastPacing({
     return Boolean(isOpen || pouring || !bodySettled || wavesActive || notchActive);
 }
 
+/** Clamps a panel anchor rect inside panel margins when relayout reads unconstrained height. */
+export function normalizeNotchRect(rect, {
+    panelY = 0,
+    panelHeight = 0,
+    marginTop = 0,
+    marginBottom = 0,
+    fullHeightInset = 0,
+} = {}) {
+    if (!rect || !Number.isFinite(rect.x) || !Number.isFinite(rect.y) ||
+        !Number.isFinite(rect.width) || !Number.isFinite(rect.height) ||
+        !(rect.width > 0) || !(rect.height > 0))
+        return null;
+    const py = Number.isFinite(panelY) ? panelY : 0;
+    const ph = Number.isFinite(panelHeight) ? panelHeight : 0;
+    const mt = Number.isFinite(marginTop) ? Math.max(0, marginTop) : 0;
+    const mb = Number.isFinite(marginBottom) ? Math.max(0, marginBottom) : 0;
+    const inset = Number.isFinite(fullHeightInset) ? Math.max(0, fullHeightInset) : 0;
+    let {y, height} = rect;
+    if (ph > 0) {
+        const innerHeight = ph - mt - mb;
+        if ((mt > 0 || mb > 0) && innerHeight > 1) {
+            if (height > innerHeight + 0.5 || y < py + mt - 0.5) {
+                y = py + mt;
+                height = innerHeight;
+            }
+        } else if (height >= ph - 1 && ph > 2 * inset + 1) {
+            y += inset;
+            height -= 2 * inset;
+        }
+    }
+    return {x: rect.x, y, width: rect.width, height};
+}
+
 const EXPO_NORM = 1 - Math.pow(2, -10);
 
 /** Normalized exponential ease-out: `easeOutExpo(0) === 0` and `easeOutExpo(1) === 1`. */

@@ -4,7 +4,7 @@
 import {
     SpringRect, Waves, FramePacer, Envelope, approach, coverTilt, easeOutExpo,
     evaluateThrow, foldTime, interpolateFlightRect, lerpPlayPolygons, needsFastPacing,
-    PAUSE_POLYGONS, PLAY_POLYGONS, pourStream, TEXT_SLIDE_DELAY_BASE_MS,
+    normalizeNotchRect, PAUSE_POLYGONS, PLAY_POLYGONS, pourStream, TEXT_SLIDE_DELAY_BASE_MS,
     TEXT_SLIDE_DURATION_MS, TEXT_SLIDE_STAGGER_MS, trackTextSlide, WAVE_COUNT,
 } from '../extension/lib/motionLogic.js';
 import {check, finish} from './support/check.js';
@@ -329,6 +329,36 @@ check(approach(0, 0.1) === 0 && approach(5, 0) === 0 && approach(5, -1) === 0 &&
     check(!needsFastPacing({
         isOpen: false, pouring: false, bodySettled: true, wavesActive: false, notchActive: false,
     }), 'settled closed notch returns to 30 fps');
+}
+
+{   // normalizeNotchRect prevents preferred-size flashes on margin-inset panels and keeps full-height inset
+    const bx = normalizeNotchRect(
+        {x: 794, y: 8, width: 333, height: 54},
+        {panelY: 0, panelHeight: 56, marginTop: 8, marginBottom: 8, fullHeightInset: 2}
+    );
+    check(bx.y === 8 && bx.height === 40 && bx.width === 333,
+        `clamps Bordeaux preferred-size 54 px flash to 40 px (got y=${bx.y}, h=${bx.height})`);
+    const bx2x = normalizeNotchRect(
+        {x: 1588, y: 0, width: 666, height: 108},
+        {panelY: 0, panelHeight: 112, marginTop: 16, marginBottom: 16, fullHeightInset: 4}
+    );
+    check(bx2x.y === 16 && bx2x.height === 80,
+        `clamps 2x scale panel flash cleanly (got y=${bx2x.y}, h=${bx2x.height})`);
+    const adw = normalizeNotchRect(
+        {x: 831, y: 0, width: 259, height: 32},
+        {panelY: 0, panelHeight: 32, marginTop: 0, marginBottom: 0, fullHeightInset: 2}
+    );
+    check(adw.y === 2 && adw.height === 28,
+        `applies 2 px inset on full-height panel (got y=${adw.y}, h=${adw.height})`);
+    const secMon = normalizeNotchRect(
+        {x: 2000, y: 100, width: 300, height: 54},
+        {panelY: 100, panelHeight: 56, marginTop: 8, marginBottom: 8, fullHeightInset: 2}
+    );
+    check(secMon.y === 108 && secMon.height === 40,
+        `respects non-zero panelY on secondary monitor (got y=${secMon.y}, h=${secMon.height})`);
+    check(normalizeNotchRect(null) === null &&
+        normalizeNotchRect({x: 0, y: 0, width: 0, height: 40}) === null,
+    'ignores null and zero-width rects');
 }
 
 finish('motionLogic');
