@@ -78,6 +78,12 @@ class HippocreneLiquidEffect extends Clutter.Effect {
         super._init();
         ensurePipeline();
         this._pipeline = _basePipeline.copy();
+        this._originX = 0;
+        this._originY = 0;
+        this._bodyX = 0;
+        this._bodyY = 0;
+        this._trackBody = false;
+        this._waveData = null;
     }
 
     setScalar(name, value) {
@@ -88,8 +94,18 @@ class HippocreneLiquidEffect extends Clutter.Effect {
             this._pipeline.set_uniform_1f(loc, value);
     }
 
+    setStageFrame(originX, originY, bodyX, bodyY, trackBody, waveData) {
+        this._originX = originX;
+        this._originY = originY;
+        this._bodyX = bodyX;
+        this._bodyY = bodyY;
+        this._trackBody = trackBody;
+        this._waveData = waveData;
+    }
+
     release() {
         this._pipeline = null;
+        this._waveData = null;
     }
 
     vfunc_paint_node(node, _paintContext) {
@@ -105,6 +121,26 @@ class HippocreneLiquidEffect extends Clutter.Effect {
         if (opacity <= 0)
             return;
         this.setScalar('u_opacity', opacity);
+        if (this._trackBody) {
+            const [ax, ay] = actor.get_transformed_position();
+            if (Number.isFinite(ax) && Number.isFinite(ay) &&
+                Math.abs(this._originX - ax) < MARGIN_OPEN &&
+                Math.abs(this._originY - ay) < MARGIN_OPEN &&
+                (Math.abs(ax - this._originX) > 1e-3 || Math.abs(ay - this._originY) > 1e-3)) {
+                this.setScalar('u_body_x', this._bodyX - ax);
+                this.setScalar('u_body_y', this._bodyY - ay);
+                const waves = this._waveData;
+                if (waves) {
+                    for (let i = 0; i < WAVE_COUNT; i++) {
+                        const at = i * 4;
+                        if (waves[at + 3] > 0) {
+                            this.setScalar(WAVE_UNIFORM_NAMES[at], waves[at] - ax);
+                            this.setScalar(WAVE_UNIFORM_NAMES[at + 1], waves[at + 1] - ay);
+                        }
+                    }
+                }
+            }
+        }
         const pipelineNode = new Clutter.PipelineNode(this._pipeline);
         node.add_child(pipelineNode);
         const box = new Clutter.ActorBox();
@@ -117,7 +153,8 @@ class HippocreneLiquidEffect extends Clutter.Effect {
 /**
  * Draws and animates the liquid.
  *
- * All rectangles are `{x, y, width, height}` in the coordinates of `parent`.
+ * All rectangles are `{x, y, width, height}` in stage coordinates (or `parent`
+ * coordinates when `setOrigin()` is not used).
  * The buffer covers only the notch while closed. It grows once when the card
  * opens and shrinks again after the last drop is back in the notch.
  */
@@ -132,6 +169,9 @@ export class Liquid {
         this._energy = energy;
         this._notch = {x: 0, y: 0, width: 1, height: 1};
         this._card = null;
+        this._origin = {x: 0, y: 0};
+        this._holderOrigin = {x: 0, y: 0};
+        this._hasStageOrigin = false;
         this._body = new SpringRect();
         this._waves = new Waves();
         this._pacer = new FramePacer(CLOSED_FPS);
@@ -187,6 +227,21 @@ export class Liquid {
 
     get isOpen() {
         return this._card !== null;
+    }
+
+    /** Sets `parent`'s stage position so liquid geometry stays in stage coordinates. */
+    setOrigin(x, y) {
+        if (!this.actor || !Number.isFinite(x) || !Number.isFinite(y))
+            return;
+        if (this._hasStageOrigin &&
+            Math.abs(this._holderOrigin.x - x) < 1e-3 &&
+            Math.abs(this._holderOrigin.y - y) < 1e-3)
+            return;
+        this._hasStageOrigin = true;
+        this._holderOrigin.x = x;
+        this._holderOrigin.y = y;
+        this._applyActorPlacement();
+        this._draw();
     }
 
     /** Follows the notch as its title, clock or neighbours change width. */
@@ -307,6 +362,8 @@ export class Liquid {
         this.actor = null;
         this._notch = null;
         this._card = null;
+        this._origin = null;
+        this._holderOrigin = null;
         this._body = null;
         this._waves = null;
         this._paceState = null;
@@ -375,8 +432,17 @@ export class Liquid {
         this._pieces.size[1] = y2 - y1;
         // The glow must be gone before the buffer ends, or its edge shows as a box.
         this._pieces.reach = margin - 6;
-        this.actor.set_position(x1, y1);
-        this.actor.set_size(x2 - x1, y2 - y1);
+        this._applyActorPlacement();
+    }
+
+    _applyActorPlacement() {
+        if (!this.actor || !this._origin || !this._holderOrigin)
+            return;
+        this.actor.set_position(
+            this._origin.x - this._holderOrigin.x,
+            this._origin.y - this._holderOrigin.y
+        );
+        this.actor.set_size(this._pieces.size[0], this._pieces.size[1]);
     }
 
     /**
@@ -564,6 +630,12 @@ export class Liquid {
         const fx = this._effect;
         if (!fx)
             return;
+        fx.setStageFrame(
+            x, y,
+            this._body.pos[0], this._body.pos[1],
+            this._hasStageOrigin && (this._since < POUR_SECONDS || !this._body.settled || this._notchActive > 0),
+            this._waves.data
+        );
         fx.setScalar('u_size_x', size[0]);
         fx.setScalar('u_reach', this._pieces.reach ?? MARGIN_CLOSED - 6);
         fx.setScalar('u_size_y', size[1]);

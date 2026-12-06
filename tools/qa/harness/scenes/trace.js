@@ -102,18 +102,18 @@ export default async function ({wait}) {
                     r: r2(Math.min(30, Math.min(u.u_body_w, u.u_body_h) * 0.5)),
                 } : null;
                 const body = liquid?._body;
-                const springBody = holder && body ? {
-                    x: r2(holder.x + body.pos[0]),
-                    y: r2(holder.y + body.pos[1]),
+                const springBody = body ? {
+                    x: r2(body.pos[0]),
+                    y: r2(body.pos[1]),
                     w: r2(body.pos[2]),
                     h: r2(body.pos[3]),
                 } : null;
                 const springVel = body
                     ? [r2(body.vel[0]), r2(body.vel[1]), r2(body.vel[2]), r2(body.vel[3])]
                     : null;
-                const springTarget = holder && body ? [
-                    r2(holder.x + body.target[0]),
-                    r2(holder.y + body.target[1]),
+                const springTarget = body ? [
+                    r2(body.target[0]),
+                    r2(body.target[1]),
                     r2(body.target[2]),
                     r2(body.target[3]),
                 ] : null;

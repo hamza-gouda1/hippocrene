@@ -31,16 +31,19 @@ const VOLUME_STEP = 0.05;
 const FULL_HEIGHT_INSET = 2;
 const ENTRANCE_DELAY = 240;
 
-function _measureRect(actor, left, top) {
-    const [x, y] = actor.get_transformed_position();
-    const [width, height] = actor.get_transformed_size();
-    return {x: x - left, y: y - top, width, height};
-}
-
 function _validRect(rect) {
-    return Number.isFinite(rect.x) && Number.isFinite(rect.y) &&
+    return !!rect && Number.isFinite(rect.x) && Number.isFinite(rect.y) &&
         Number.isFinite(rect.width) && Number.isFinite(rect.height) &&
         rect.width > 0 && rect.height > 0;
+}
+
+function _measureStageRect(actor) {
+    if (!actor || !actor.mapped)
+        return null;
+    const [x, y] = actor.get_transformed_position();
+    const [width, height] = actor.get_transformed_size();
+    const rect = {x, y, width, height};
+    return _validRect(rect) ? rect : null;
 }
 
 /** A menu that opens below `anchor` rather than below its own button. */
@@ -683,6 +686,7 @@ export class Notch {
             this._clearPendingFlightTimer();
             this._pendingOpenFlight = null;
             this._liquid.close();
+            this._queueSync();
             if (canFly && (this._flight?.active || this._lastCardCoverRect)) {
                 if (this._card.coverActor)
                     this._card.coverActor.opacity = 255;
@@ -754,8 +758,7 @@ export class Notch {
     }
 
     _ripple(x, y, power) {
-        const [left, top] = this._holder.get_transformed_position();
-        this._liquid.ripple(x - left, y - top, power);
+        this._liquid.ripple(x, y, power);
     }
 
     // Resizing the liquid inside an allocation would start another layout pass,
@@ -777,9 +780,11 @@ export class Notch {
             this._retryPendingOpenFlight();
             return;
         }
-        const [left, top] = this._holder.get_transformed_position();
-        const notch = _measureRect(this._anchor, left, top);
-        if (!_validRect(notch)) {
+        const [hx, hy] = this._holder.get_transformed_position();
+        if (Number.isFinite(hx) && Number.isFinite(hy))
+            this._liquid.setOrigin(hx, hy);
+        const notch = _measureStageRect(this._anchor);
+        if (!notch) {
             this._retryPendingOpenFlight();
             return;
         }
@@ -795,8 +800,8 @@ export class Notch {
         if (this._button.menu.isOpen && card.mapped) {
             const hasAlloc = card.has_allocation();
             if (hasAlloc || this._liquid.isOpen) {
-                const rect = _measureRect(card, left, top);
-                if (_validRect(rect))
+                const rect = _measureStageRect(card);
+                if (rect)
                     this._liquid.open(rect);
                 const coverRect = this._card.coverRect();
                 if (coverRect) {
