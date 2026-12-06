@@ -477,8 +477,6 @@ export class Notch {
                 this._queueSync();
             },
             'style-changed', () => {
-                this._anchorAlloc = null;
-                this._holderPos = null;
                 this._queueSync();
             },
             // Other extensions insert at index 0, and the liquid must stay
@@ -535,12 +533,27 @@ export class Notch {
             this._reopenCoverRect = null;
             this._abandonPendingOpenFlight();
         }
+        const joining = shown && !this._holder.visible;
+        if (joining && this._anchor.mapped && this._anchor.has_allocation()) {
+            const rect = _measureStageRect(this._anchor);
+            if (rect)
+                this._anchorAlloc = rect;
+        }
         this._button.visible = shown;
         this._holder.visible = shown;
         if (shown)
             this._anchor.add_style_class_name('hippocrene-joined');
         else
             this._anchor.remove_style_class_name('hippocrene-joined');
+        if (joining) {
+            const origin = this._holderPos ?? (this._anchorAlloc
+                ? [this._anchorAlloc.x, this._anchorAlloc.y] : null);
+            if (origin)
+                this._liquid.setOrigin(origin[0], origin[1]);
+            const initialNotch = this._readAnchorRect();
+            if (initialNotch)
+                this._liquid.setNotch(initialNotch);
+        }
         // See CardMenu. The panel's buffer would also grow to cover the liquid,
         // as wide as the screen and as tall as the open card.
         Main.panel.offscreen_redirect = shown
@@ -893,7 +906,8 @@ export class Notch {
             }
         } else {
             this._queueSync();
-            holderPos = this._holderPos;
+            holderPos = this._holderPos ?? (this._anchorAlloc
+                ? [this._anchorAlloc.x, this._anchorAlloc.y] : null);
         }
         if (holderPos)
             this._liquid.setOrigin(holderPos[0], holderPos[1]);
