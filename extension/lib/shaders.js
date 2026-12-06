@@ -42,6 +42,7 @@ uniform float u_reach;
 uniform float u_time;
 uniform float u_motion;
 uniform float u_stream;
+uniform float u_merge;
 uniform float u_gain;
 uniform float u_opacity;
 uniform float u_energy_x, u_energy_y, u_energy_z;
@@ -77,7 +78,9 @@ float liquid(vec2 p) {
     float top_guard = smoothstep(u_body.y, u_body.y + 28.0, p.y);
     body += sin(p.x * 0.023 + u_time * 2.3) * cos(p.y * 0.02 - u_time * 1.7) *
         (1.8 * u_energy_x + 7.5 * u_motion) * top_guard;
-    float base = min(notch, body);
+    // smooth_min clamps k, so at u_merge = 0 this is min() to within 1e-4 px.
+    // One path keeps the compiled shader as small as before the merge.
+    float base = smooth_min(notch, body, 14.0 * u_merge);
     if (u_stream > 0.001) {
         float cx = u_notch.x + u_notch.z * 0.5;
         float top_y = u_notch.y + u_notch.w * 0.5;

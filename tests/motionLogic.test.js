@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Hamza Gouda
 
 import {
-    FlightSpring, SpringRect, SpringValue, Waves, FramePacer, Envelope, approach, coverTilt,
-    easeOutExpo, evaluateThrow, foldTime, lerpPlayPolygons,
+    closeMergeFactor, FlightSpring, SpringRect, SpringValue, Waves, FramePacer, Envelope,
+    approach, coverTilt, easeOutExpo, evaluateThrow, foldTime, lerpPlayPolygons,
     needsFastPacing, normalizeNotchRect, PAUSE_POLYGONS, PLAY_POLYGONS, pourStream,
     shouldSkipDrop, TEXT_SLIDE_DELAY_BASE_MS, TEXT_SLIDE_DURATION_MS, TEXT_SLIDE_STAGGER_MS,
     trackTextSlide, WAVE_COUNT,
@@ -374,6 +374,38 @@ check(approach(0, 0.1) === 0 && approach(5, 0) === 0 && approach(5, -1) === 0 &&
     check(fs.isSettled() && Math.abs(fs.current.x - thumb.x) < 0.5 &&
         Math.abs(fs.current.width - thumb.width) < 0.5 && Math.abs(fs.current.radius - thumb.radius) < 0.5,
     'FlightSpring settles within sub-pixel precision on reversed target');
+}
+
+{   // closeMergeFactor only engages while retracting near the notch and fades cleanly into seed
+    check(closeMergeFactor(30, 32, 200, 20, false) === 0, 'zero when not closing');
+    check(closeMergeFactor(30, 80, 200, 20, true) === 0, 'zero when far below notch');
+    check(closeMergeFactor(30, 34, 20, 20, true) === 0, 'zero once body reaches seed size');
+    const mid = closeMergeFactor(30, 38, 120, 20, true);
+    const closer = closeMergeFactor(30, 31, 120, 20, true);
+    check(mid > 0 && mid < 1 && closer > mid,
+        `ramps smoothly as retracting body approaches notch (${mid.toFixed(3)} < ${closer.toFixed(3)})`);
+    check(closeMergeFactor(NaN, 32, 120, 20, true) === 0, 'ignores invalid inputs');
+
+    // Tuned open spring delivers 3-5% bottom overshoot with zero top overshoot and zero center drift
+    const s = new SpringRect();
+    s.aim(926, 54, 68, 68);
+    s.snap();
+    s.aim(740, 42, 440, 380);
+    let minTop = Infinity;
+    let maxBottom = -Infinity;
+    let maxCenterDrift = 0;
+    for (let i = 0; i < 90; i++) {
+        s.step(1 / 60, [360, 460, 360, 300], [0.73, 0.99, 0.73, 0.72]);
+        minTop = Math.min(minTop, s.pos[1]);
+        maxBottom = Math.max(maxBottom, s.pos[1] + s.pos[3]);
+        maxCenterDrift = Math.max(maxCenterDrift, Math.abs((s.pos[0] + s.pos[2] / 2) - 960));
+    }
+    const bottomOvershootPct = (maxBottom - 422) / 312 * 100;
+    check(minTop >= 42 - 1e-6, `tuned open top edge never overshoots (minTop=${minTop})`);
+    check(bottomOvershootPct >= 2.5 && bottomOvershootPct <= 5.5,
+        `tuned open bottom overshoot sits around 3-5% (${bottomOvershootPct.toFixed(2)}%)`);
+    check(maxCenterDrift < 1e-6,
+        `tuned open keeps horizontal center symmetric (drift=${maxCenterDrift})`);
 }
 
 finish('motionLogic');

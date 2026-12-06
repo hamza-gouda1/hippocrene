@@ -8,8 +8,8 @@ import GObject from 'gi://GObject';
 import St from 'gi://St';
 
 import {
-    FramePacer, pourStream, SpringRect, WAVE_COUNT, Waves, approach, clamp, foldTime,
-    needsFastPacing, shouldSkipDrop,
+    FramePacer, pourStream, SpringRect, WAVE_COUNT, Waves, approach, clamp,
+    closeMergeFactor, foldTime, needsFastPacing, shouldSkipDrop,
 } from './motionLogic.js';
 import {DECLARATIONS, FRAGMENT} from './shaders.js';
 import {DEFAULT_PALETTE} from './palette.js';
@@ -17,14 +17,16 @@ import {DEFAULT_PALETTE} from './palette.js';
 const OPEN_FPS = 60;
 const CLOSED_FPS = 30;
 const CLOSED_INTERVAL_MS = 33;
-const STIFFNESS = [190, 260, 210, 150];
-const FIRM = STIFFNESS.map(k => k * 3);
+const STIFFNESS = [360, 460, 360, 300];
+const STIFFNESS_CLOSE = STIFFNESS.map(k => k * 1.45);
+const FIRM = STIFFNESS.map(k => k * 2.5);
 // Top y avoids overshooting into the notch while x, width and bottom height stay springy.
-const DAMPING_OPEN = [0.65, 0.99, 0.6, 0.6];
-const DAMPING_CLOSE = 0.6;
+const DAMPING_OPEN = [0.73, 0.99, 0.73, 0.72];
+const DAMPING_CLOSE = 0.85;
+const DAMPING_FIRM = 0.92;
 const DROP_SECONDS = 0.14;
 const SNAP_SECONDS = 0.44;
-const POUR_SECONDS = 1.1;
+const POUR_SECONDS = 0.75;
 const DROP_SIZE = 68;
 const DROP_GAP = 22;
 const SEED_SIZE = 20;
@@ -38,7 +40,7 @@ const WAVE_UNIFORM_NAMES = Array.from({length: WAVE_COUNT}, (_, i) =>
     [`u_w${i}x`, `u_w${i}y`, `u_w${i}z`, `u_w${i}w`]).flat();
 
 const UNIFORM_NAMES = [
-    'u_size_x', 'u_size_y', 'u_reach', 'u_time', 'u_motion', 'u_stream', 'u_gain', 'u_opacity',
+    'u_size_x', 'u_size_y', 'u_reach', 'u_time', 'u_motion', 'u_stream', 'u_merge', 'u_gain', 'u_opacity',
     'u_energy_x', 'u_energy_y', 'u_energy_z',
     'u_primary_r', 'u_primary_g', 'u_primary_b',
     'u_deep_r', 'u_deep_g', 'u_deep_b',
@@ -182,8 +184,11 @@ export class Liquid {
         this._notchActive = 0;
         this._motion = 0;
         this._stream = 0;
+        this._merge = 0;
         this._snapRippled = true;
         this._skipDrop = false;
+        this._closeTargetW = SEED_SIZE;
+        this._tucked = false;
         this._gain = 0;
         this._playing = false;
         this._calm = false;
@@ -275,9 +280,11 @@ export class Liquid {
             Math.abs(rect.height - this._card.height) < 1e-3)
             return;
         this._card = {...rect};
+        this._merge = 0;
         if (opening) {
             const skipDrop = shouldSkipDrop(this._body.pos[2], this._body.pos[3], DROP_SIZE);
             this._skipDrop = skipDrop;
+            this._tucked = false;
             this._since = skipDrop ? SNAP_SECONDS : 0;
             this._stream = 0;
             this._snapRippled = skipDrop;
@@ -301,6 +308,8 @@ export class Liquid {
         this._stream = 0;
         this._snapRippled = true;
         this._skipDrop = false;
+        this._tucked = false;
+        this._closeTargetW = clamp(this._body.pos[2], SEED_SIZE, Math.max(SEED_SIZE, this._notch.width - 4));
         if (!this._animated) {
             this._jump();
         } else {
@@ -373,6 +382,8 @@ export class Liquid {
         this._paceState = null;
         this._notchActive = 0;
         this._skipDrop = false;
+        this._closeTargetW = SEED_SIZE;
+        this._tucked = false;
     }
 
     get _animated() {
@@ -380,6 +391,7 @@ export class Liquid {
     }
 
     _resetBody() {
+        this._tucked = false;
         this._aimAtNotch();
         this._body.snap();
     }
@@ -400,7 +412,15 @@ export class Liquid {
             const c = this._card;
             this._body.aim(c.x, c.y, c.width, c.height);
         } else {
-            this._aimAtNotch();
+            if (!this._tucked && this._body.pos[1] + this._body.pos[3] <= n.y + n.height + 2)
+                this._tucked = true;
+            if (this._tucked) {
+                this._aimAtNotch();
+            } else {
+                const w = clamp(this._closeTargetW, Math.min(SEED_SIZE, n.width), Math.max(1, n.width - 4));
+                const h = Math.max(1, n.height - 4);
+                this._body.aim(n.x + (n.width - w) / 2, n.y + (n.height - h) / 2, w, h);
+            }
         }
     }
 
@@ -408,12 +428,18 @@ export class Liquid {
         this._since = POUR_SECONDS;
         this._notchActive = 0;
         this._skipDrop = false;
+        this._tucked = false;
         this._motion = 0;
         this._stream = 0;
+        this._merge = 0;
         this._snapRippled = true;
         this._waves.clear();
-        this._aim();
-        this._body.snap();
+        if (this._card) {
+            this._aim();
+            this._body.snap();
+        } else {
+            this._resetBody();
+        }
         this._resize();
         this._draw();
     }
@@ -533,9 +559,10 @@ export class Liquid {
         this._since += dt;
         this._aim();
         const pouring = this._since < POUR_SECONDS;
-        const damping = this._card ? DAMPING_OPEN : DAMPING_CLOSE;
+        const stiffness = this._card ? (pouring ? STIFFNESS : FIRM) : (this._tucked ? FIRM : STIFFNESS_CLOSE);
+        const damping = this._card ? (pouring ? DAMPING_OPEN : DAMPING_FIRM) : (this._tucked ? DAMPING_FIRM : DAMPING_CLOSE);
         const prevY = this._body.pos[1];
-        this._body.step(dt, this._card && !pouring ? FIRM : STIFFNESS, damping);
+        this._body.step(dt, stiffness, damping);
         if (this._card && this._since >= DROP_SECONDS &&
             (!this._skipDrop || prevY >= this._card.y - 0.05) &&
             this._body.pos[1] < this._card.y) {
@@ -543,8 +570,23 @@ export class Liquid {
             if (this._body.vel[1] < 0)
                 this._body.vel[1] = 0;
         }
-        this._body.pos[2] = Math.max(8, this._body.pos[2]);
-        this._body.pos[3] = Math.max(8, this._body.pos[3]);
+        if (this._body.pos[2] < 8) {
+            this._body.pos[2] = 8;
+            if (this._body.vel[2] < 0)
+                this._body.vel[2] = 0;
+        }
+        if (this._body.pos[3] < 8) {
+            this._body.pos[3] = 8;
+            if (this._body.vel[3] < 0)
+                this._body.vel[3] = 0;
+        }
+        this._merge = this._card || this._tucked ? 0 : closeMergeFactor(
+            this._notch.y + this._notch.height,
+            this._body.pos[1],
+            this._body.pos[3],
+            Math.max(1, this._notch.height - 4),
+            !this._body.settled
+        );
 
         const {stream, snapped} = pourStream(this._since, {
             dropSeconds: DROP_SECONDS,
@@ -583,6 +625,7 @@ export class Liquid {
 
         if (!this._card && !pouring && this._body.settled && this._reach !== null) {
             this._pacer.setRate(CLOSED_FPS);
+            this._merge = 0;
             this._resetBody();
             this._resize();
         }
@@ -651,6 +694,7 @@ export class Liquid {
         fx.setScalar('u_time', foldTime(this._time, TIME_LIMIT));
         fx.setScalar('u_motion', this._motion);
         fx.setScalar('u_stream', this._stream);
+        fx.setScalar('u_merge', this._merge);
         fx.setScalar('u_gain', this._gain);
         fx.setScalar('u_energy_x', energy[0]);
         fx.setScalar('u_energy_y', energy[1]);

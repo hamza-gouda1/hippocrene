@@ -200,6 +200,22 @@ export function pourStream(since, {
 }
 
 /**
+ * Smooth-minimum merge weight (0..1) applied only while retracting near the notch,
+ * avoiding a hard seam on close without reintroducing an opening gap film.
+ */
+export function closeMergeFactor(notchBottom, bodyTop, bodyHeight, seedSize, closing) {
+    if (!closing || !Number.isFinite(notchBottom) || !Number.isFinite(bodyTop) ||
+        !Number.isFinite(bodyHeight) || !Number.isFinite(seedSize) ||
+        bodyHeight <= seedSize)
+        return 0;
+    const gap = bodyTop - notchBottom;
+    const prox = clamp(1 - gap / 28, 0, 1);
+    const smoothProx = prox * prox * (3 - 2 * prox);
+    const size = clamp((bodyHeight - seedSize) / 24, 0, 1);
+    return smoothProx * size;
+}
+
+/**
  * Folds an ever-growing clock into 0..limit by running back and forth. 32-bit
  * shader floats stay precise, and the flow never jumps as it would on a reset.
  */
