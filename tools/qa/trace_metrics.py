@@ -141,11 +141,15 @@ def detect_surface_key(frames):
 
 def analyze_segment(name, seg, detail=False):
     lines = []
+    checks = []
+    def gate(label, ok, val_desc):
+        checks.append((f"{name}: {label}", bool(ok), val_desc))
+
     frames = seg.get("frames", [])
     events = seg.get("events", [])
     draw_events = seg.get("drawEvents", {})
     if not frames:
-        return [f"=== {name}: NO FRAMES ==="]
+        return [f"=== {name}: NO FRAMES ==="], [(f"{name}: frames", False, "0 frames")]
 
     t_first_ev = events[0]["tMs"] if events else 0.0
     t_end = frames[-1]["tMs"]
@@ -210,6 +214,14 @@ def analyze_segment(name, seg, detail=False):
         f"pacerFps={sorted(x for x in moving_fps if x is not None)} "
         f"slow_30fps_frames={timer_30_while_moving}"
     )
+    motion_segments = {
+        "open", "close", "open-while-closing", "close-while-opening",
+        "drawer-open", "drawer-close", "drawer-interrupt", "bx-hp-open", "bx-hp-close",
+    }
+    if name in motion_segments:
+        gate("slow_30fps_frames == 0", timer_30_while_moving == 0, str(timer_30_while_moving))
+    elif name in ("track-change-closed-playing", "track-change-closed-paused"):
+        gate("slow_30fps_frames <= 1", timer_30_while_moving <= 1, str(timer_30_while_moving))
 
     # Actor-vs-Uniform mismatch
     alloc_mismatches = []
@@ -222,6 +234,7 @@ def analyze_segment(name, seg, detail=False):
             dh = abs(alloc[1] - usize[1])
             if dw > 0.5 or dh > 0.5:
                 alloc_mismatches.append((f["tMs"], dw, dh, alloc, usize, f.get("painted")))
+    gate("alloc_vs_u_size_mismatch == 0", len(alloc_mismatches) == 0, f"{len(alloc_mismatches)} frames")
     if alloc_mismatches:
         max_m = max(alloc_mismatches, key=lambda x: max(x[1], x[2]))
         painted_m = sum(1 for x in alloc_mismatches if x[5])
@@ -236,6 +249,8 @@ def analyze_segment(name, seg, detail=False):
     # Geometry jumps
     bj = max_channel_jumps(active_frames, lambda f: surf(f).get("drawnBody"))
     nj = max_channel_jumps(active_frames, lambda f: surf(f).get("drawnNotch"))
+    gate("notch_y_jump_max <= 0.5", nj["y"][0] <= 0.5, f"{fmt(nj['y'][0])}px")
+    gate("notch_h_jump_max <= 0.5", nj["h"][0] <= 0.5, f"{fmt(nj['h'][0])}px")
     lines.append(
         "  max_jump[drawnBody]: " +
         " ".join(f"{c}={fmt(bj[c][0])}(@{fmt(bj[c][1], 0)})" for c in ("x", "y", "w", "h", "r"))
@@ -261,6 +276,11 @@ def analyze_segment(name, seg, detail=False):
         revs = {c: v for c, v in vs["reversals"].items() if v}
         if revs:
             lines.append(f"  FLAG velocity_reversals[drawnBody]: { {c: len(v) for c, v in revs.items()} } sample={ {c: v[:3] for c, v in revs.items()} }")
+        if name in ("open", "bx-hp-open"):
+            end_x = next((surf(f).get("drawnBody", {}).get("x") for f in reversed(active_frames) if surf(f).get("drawnBody")), None)
+            x_revs = vs["reversals"].get("x", [])
+            pre_cross = [r for r in x_revs if end_x is None or r[3] > end_x]
+            gate("no_pre_target_x_reversal", len(pre_cross) == 0 and len(x_revs) <= 1, f"pre={len(pre_cross)}, total={len(x_revs)}")
 
     # Layout-driven checks for Hippocrene card
     if any("card" in f for f in frames):
@@ -276,6 +296,29 @@ def analyze_segment(name, seg, detail=False):
                 ") coverRect=(" +
                 ", ".join(f"{c}={fmt(crj[c][0])}" for c in ("x", "y", "w", "h")) + ")"
             )
+        if name in ("drawer-open", "drawer-close"):
+            vis_diffs = [
+                f["card"]["rect"]["h"] - f["card"]["drawer"]["h"]
+                for f in active_frames
+                if f.get("card", {}).get("rect") and f.get("card", {}).get("drawer") and
+                f["card"]["drawer"].get("vis") and
+                f["card"]["rect"].get("h") is not None and f["card"]["drawer"].get("h") is not None
+            ]
+            hidden_hs = [
+                f["card"]["rect"]["h"]
+                for f in active_frames
+                if f.get("card", {}).get("rect") and f.get("card", {}).get("drawer") and
+                not f["card"]["drawer"].get("vis") and
+                f["card"]["rect"].get("h") is not None
+            ]
+            spacing_pop = 0.0
+            if vis_diffs:
+                base_h = vis_diffs[0]
+                spacing_pop = max(abs(d - base_h) for d in vis_diffs)
+                if hidden_hs:
+                    spacing_pop = max(spacing_pop, *(abs(h - base_h) for h in hidden_hs))
+            lines.append(f"  drawer_spacing_pop: {fmt(spacing_pop)}px")
+            gate("drawer_spacing_pop <= 0.5", spacing_pop <= 0.5, f"{fmt(spacing_pop)}px")
 
     # Overshoot & settle time on drawnBody
     bodies = [(f["tMs"], surf(f).get("drawnBody")) for f in active_frames if surf(f).get("drawnBody")]
@@ -309,6 +352,24 @@ def analyze_segment(name, seg, detail=False):
             " ".join(f"{c}={fmt(overshoots[c][0])}px" + (f"({fmt(overshoots[c][1], 1)}%)" if overshoots[c][1] is not None else "") for c in ("x", "y", "w", "h")) +
             f" bottom={fmt(b_ov)}px min_h={fmt(min_h)} rebound_h={fmt(rebound_h)}px"
         )
+        if name in ("open", "bx-hp-open"):
+            w_pct = overshoots["w"][1] or 0.0
+            h_pct = overshoots["h"][1] or 0.0
+            gate("w overshoot in [2.0%, 6.5%]", 2.0 <= w_pct <= 6.5, f"{fmt(w_pct, 1)}%")
+            gate("h overshoot in [2.0%, 6.5%]", 2.0 <= h_pct <= 6.5, f"{fmt(h_pct, 1)}%")
+            if name == "open":
+                min_post_y_err = min(
+                    ((surf(f).get("drawnBody") or {}).get("y", 9999) - f["card"]["rect"]["y"])
+                    for f in active_frames
+                    if f["tMs"] - t_first_ev >= 160 and surf(f).get("drawnBody") and f.get("card", {}).get("rect")
+                )
+                gate("no top overshoot after 160ms", min_post_y_err >= -0.5, f"{fmt(min_post_y_err)}px")
+        if name in ("close", "bx-hp-close"):
+            gate("close min_h >= 16.0", min_h >= 16.0, f"{fmt(min_h)}px")
+            gate("close rebound_h <= 3.0", rebound_h <= 3.0, f"{fmt(rebound_h)}px")
+        if name in ("drawer-open", "drawer-close"):
+            dh_pct = overshoots["h"][1] or 0.0
+            gate("drawer h overshoot <= 2.0%", dh_pct <= 2.0, f"{fmt(dh_pct, 1)}%")
 
         # Settle times relative to last mark event (or first if multiple unrelated)
         ref_t = events[-1]["tMs"] if name in ("open-while-closing", "close-while-opening", "drawer-interrupt") else t_first_ev
@@ -355,6 +416,11 @@ def analyze_segment(name, seg, detail=False):
             f"  flight: active_frames={len(fl_frames)} pending_frames={len(fl_pending)} frozen_frames={len(fl_frozen)} "
             f"double_cover_frames={double_cover} end_t={fmt(fl_end_t, 1)}ms frame1_jump=[{f1_jump}]"
         )
+        gate("flight frozen_frames == 0", len(fl_frozen) == 0, str(len(fl_frozen)))
+        gate("flight double_cover_frames == 0", double_cover == 0, str(double_cover))
+        if len(fl_frames) >= 2:
+            dy1_val = abs(fl_frames[1]["flight"]["rect"]["y"] - fl_frames[0]["flight"]["rect"]["y"])
+            gate("flight frame1_dy <= 15.0", dy1_val <= 15.0, f"{fmt(dy1_val)}px")
         lines.append(
             "  max_jump[flight.rect]: " +
             " ".join(f"{c}={fmt(fj[c][0])}(@{fmt(fj[c][1], 0)})" for c in ("x", "y", "w", "h", "r"))
@@ -398,6 +464,7 @@ def analyze_segment(name, seg, detail=False):
             f"  flight_outside_liquid_max: {fmt(max_outside_liquid)}px at t={fmt(outside_liquid_t, 1)}ms "
             f"(flight_outside_drawnBody_max: {fmt(max_protrude)}px at t={fmt(protrude_t, 1)}ms)"
         )
+        gate("flight_outside_liquid_max <= 12.0", max_outside_liquid <= 12.0, f"{fmt(max_outside_liquid)}px")
         if fvs["reversals"] and any(fvs["reversals"].values()):
             lines.append(f"  flight_reversals: { {c: len(v) for c, v in fvs['reversals'].items() if v} }")
 
@@ -448,6 +515,8 @@ def analyze_segment(name, seg, detail=False):
         if cx_drifts:
             m = max(cx_drifts, key=lambda x: x[0])
             lines.append(f"  max_center_drift|drawnBody_cx - card_cx|: {fmt(m[0])}px at t={fmt(m[1], 1)}ms (body={fmt(m[2])} card={fmt(m[3])})")
+            if name == "open":
+                gate("open max_center_drift <= 2.0", m[0] <= 2.0, f"{fmt(m[0])}px")
 
     # Drawer bottom drift
     if name.startswith("drawer-"):
@@ -503,11 +572,16 @@ def analyze_segment(name, seg, detail=False):
             if after_b:
                 h_at_reopen = after_b[0][1]["h"]
                 min_after = min(after_b[:15], key=lambda x: x[1]["h"])
+                yank_delta = min_after[1]["h"] - h_at_reopen
+                stream_peak = max(x[2] or 0 for x in after_b[:20])
                 lines.append(
                     f"  reopen_yank_check: h_at_reopen={fmt(h_at_reopen)} min_h_within_250ms={fmt(min_after[1]['h'])} "
-                    f"(delta={fmt(min_after[1]['h'] - h_at_reopen)}px at +{fmt(min_after[0], 1)}ms) "
-                    f"stream_max={fmt(max(x[2] or 0 for x in after_b[:20]), 3)}"
+                    f"(delta={fmt(yank_delta)}px at +{fmt(min_after[0], 1)}ms) "
+                    f"stream_max={fmt(stream_peak, 3)}"
                 )
+                gate("reopen stream_max == 0", stream_peak == 0.0, fmt(stream_peak, 3))
+                gate("reopen yank_delta >= -20.0", yank_delta >= -20.0, f"{fmt(yank_delta)}px")
+                gate("reopen min_h >= 55.0", min_after[1]["h"] >= 55.0, f"{fmt(min_after[1]['h'])}px")
 
     # Handoff diagnostics (join, leave, bx-yield-*)
     if name in ("join", "leave") or name.startswith("bx-yield"):
@@ -540,6 +614,9 @@ def analyze_segment(name, seg, detail=False):
             f"  handoff: gap_frames={len(gap_frames)} double_draw_frames={len(double_frames)} "
             f"capsule_flash_frames={len(capsule_flash)} stale_hp_notch_frames={len(stale_hp)}"
         )
+        gate("handoff gap_frames == 0", len(gap_frames) == 0, str(len(gap_frames)))
+        gate("handoff double_draw_frames == 0", len(double_frames) == 0, str(len(double_frames)))
+        gate("handoff capsule_flash_frames == 0", len(capsule_flash) == 0, str(len(capsule_flash)))
         if stale_hp:
             lines.append(f"    stale_hp sample: {stale_hp[:5]}")
         if gap_frames:
@@ -590,25 +667,39 @@ def analyze_segment(name, seg, detail=False):
                 prev = st
         lines.append(f"  panel_offscreen_redirect transitions: {states}")
 
-    return lines
+    return lines, checks
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("traces", nargs="+", help="Path(s) to trace.json")
     ap.add_argument("--detail", action="store_true", help="Print detailed transition windows")
+    ap.add_argument("--check", action="store_true", help="Fail if any deterministic smoothness threshold is violated")
     args = ap.parse_args()
 
     out_lines = []
+    all_checks = []
     for path_str in args.traces:
         p = pathlib.Path(path_str)
         data = json.loads(p.read_text(encoding="utf-8"))
-        out_lines.append(f"############################################################")
+        out_lines.append("############################################################")
         out_lines.append(f"TRACE: {p}")
-        out_lines.append(f"############################################################")
+        out_lines.append("############################################################")
         for seg_name, seg in data.get("segments", {}).items():
-            out_lines.extend(analyze_segment(seg_name, seg, detail=args.detail))
+            seg_lines, seg_checks = analyze_segment(seg_name, seg, detail=args.detail)
+            out_lines.extend(seg_lines)
             out_lines.append("")
+            all_checks.extend(seg_checks)
+
+    if args.check:
+        failures = [c for c in all_checks if not c[1]]
+        if failures:
+            for label, _ok, val in failures:
+                print(f"FAIL {label}: got {val}", file=sys.stderr)
+            print(f"FAIL: {len(failures)}/{len(all_checks)} checks failed", file=sys.stderr)
+            return 1
+        print(f"PASS: {len(all_checks)}/{len(all_checks)} checks passed")
+        return 0
 
     print("\n".join(out_lines))
     return 0
