@@ -30,6 +30,17 @@ export function clamp(x, lo, hi) {
     return Math.min(hi, Math.max(lo, x));
 }
 
+/** Whether the liquid needs 60 fps display-refresh pacing rather than closed 30 fps. */
+export function needsFastPacing({
+    isOpen = false,
+    pouring = false,
+    bodySettled = true,
+    wavesActive = false,
+    notchActive = false,
+} = {}) {
+    return Boolean(isOpen || pouring || !bodySettled || wavesActive || notchActive);
+}
+
 const EXPO_NORM = 1 - Math.pow(2, -10);
 
 /** Normalized exponential ease-out: `easeOutExpo(0) === 0` and `easeOutExpo(1) === 1`. */

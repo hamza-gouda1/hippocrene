@@ -9,6 +9,7 @@ import St from 'gi://St';
 
 import {
     FramePacer, pourStream, SpringRect, WAVE_COUNT, Waves, approach, clamp, foldTime,
+    needsFastPacing,
 } from './motionLogic.js';
 import {DECLARATIONS, FRAGMENT} from './shaders.js';
 import {DEFAULT_PALETTE} from './palette.js';
@@ -27,6 +28,7 @@ const POUR_SECONDS = 1.1;
 const DROP_SIZE = 68;
 const DROP_GAP = 22;
 const SEED_SIZE = 20;
+const NOTCH_ACTIVE_SECONDS = 0.12;
 const TIME_LIMIT = 900;
 // Room around the liquid for its glow, shadow and spring overshoot.
 const MARGIN_CLOSED = 56;
@@ -137,12 +139,14 @@ export class Liquid {
         this._paletteGoal = DEFAULT_PALETTE;
         this._time = 4;
         this._since = POUR_SECONDS;
+        this._notchActive = 0;
         this._motion = 0;
         this._stream = 0;
         this._snapRippled = true;
         this._gain = 0;
         this._playing = false;
         this._calm = false;
+        this._paceState = {isOpen: false, pouring: false, bodySettled: true, wavesActive: false, notchActive: false};
         this._pieces = {size: [1, 1], notch: [0, 0, 1, 1], body: [0, 0, 1, 1], energy: [0, 0, 0]};
         this._wavePixels = new Array(this._waves.data.length).fill(0);
 
@@ -190,12 +194,16 @@ export class Liquid {
         if (!this.actor)
             return;
         const n = this._notch;
-        if (rect.x === n.x && rect.y === n.y && rect.width === n.width && rect.height === n.height)
+        if (Math.abs(rect.x - n.x) < 1e-3 && Math.abs(rect.y - n.y) < 1e-3 &&
+            Math.abs(rect.width - n.width) < 1e-3 && Math.abs(rect.height - n.height) < 1e-3)
             return;
         this._notch = {...rect};
-        if (!this.isOpen && this._since >= POUR_SECONDS)
+        if (!this.isOpen && this._since >= POUR_SECONDS && this._body.settled)
             this._resetBody();
+        if (this._animated && n.width > 1)
+            this._notchActive = NOTCH_ACTIVE_SECONDS;
         this._resize();
+        this._draw();
         this._wake();
     }
 
@@ -204,6 +212,12 @@ export class Liquid {
         if (!this.actor)
             return;
         const opening = !this.isOpen;
+        if (!opening && this._card &&
+            Math.abs(rect.x - this._card.x) < 1e-3 &&
+            Math.abs(rect.y - this._card.y) < 1e-3 &&
+            Math.abs(rect.width - this._card.width) < 1e-3 &&
+            Math.abs(rect.height - this._card.height) < 1e-3)
+            return;
         this._card = {...rect};
         if (opening) {
             this._since = 0;
@@ -212,9 +226,12 @@ export class Liquid {
             this._pacer.setRate(OPEN_FPS);
             this._pacer.reset();
         }
-        this._resize();
-        if (!this._animated)
+        if (!this._animated) {
             this._jump();
+        } else {
+            this._resize();
+            this._draw();
+        }
         this._wake();
     }
 
@@ -225,8 +242,12 @@ export class Liquid {
         this._since = 0;
         this._stream = 0;
         this._snapRippled = true;
-        if (!this._animated)
+        if (!this._animated) {
             this._jump();
+        } else {
+            this._resize();
+            this._draw();
+        }
         this._wake();
     }
 
@@ -288,6 +309,8 @@ export class Liquid {
         this._card = null;
         this._body = null;
         this._waves = null;
+        this._paceState = null;
+        this._notchActive = 0;
     }
 
     get _animated() {
@@ -321,6 +344,7 @@ export class Liquid {
 
     _jump() {
         this._since = POUR_SECONDS;
+        this._notchActive = 0;
         this._motion = 0;
         this._stream = 0;
         this._snapRippled = true;
@@ -334,7 +358,7 @@ export class Liquid {
     /** The buffer is sized for where the liquid can go, not for each frame. */
     _resize() {
         const n = this._notch;
-        const open = this._card !== null || this._since < POUR_SECONDS;
+        const open = this._card !== null || this._since < POUR_SECONDS || !this._body.settled;
         const margin = open ? MARGIN_OPEN : MARGIN_CLOSED;
         if (this._card)
             this._reach = {...this._card};
@@ -373,7 +397,19 @@ export class Liquid {
             this._draw();
             return;
         }
-        const fast = this._card !== null || this._since < POUR_SECONDS;
+        if (this._isStill()) {
+            this._rest();
+            this._draw();
+            return;
+        }
+        const ps = this._paceState;
+        ps.isOpen = this._card !== null;
+        ps.pouring = this._since < POUR_SECONDS;
+        ps.bodySettled = this._body.settled;
+        ps.wavesActive = this._waves.active;
+        ps.notchActive = this._notchActive > 0;
+        const fast = needsFastPacing(ps);
+        this._pacer.setRate(fast ? OPEN_FPS : CLOSED_FPS);
         if (fast ? this._timeline.is_playing() : this._timerId)
             return;
         this._rest();
@@ -420,7 +456,8 @@ export class Liquid {
     }
 
     _advance(dt) {
-        const wasPouring = this._since < POUR_SECONDS;
+        if (this._notchActive > 0)
+            this._notchActive = Math.max(0, this._notchActive - dt);
         this._since += dt;
         this._aim();
         const pouring = this._since < POUR_SECONDS;
@@ -469,7 +506,7 @@ export class Liquid {
         this._time += dt * (0.25 * Math.max(this._gain, this._motion) +
             0.75 * pace + 0.8 * this._pieces.energy[0]);
 
-        if (wasPouring && !pouring && !this._card) {
+        if (!this._card && !pouring && this._body.settled && this._reach !== null) {
             this._pacer.setRate(CLOSED_FPS);
             this._resetBody();
             this._resize();
@@ -497,7 +534,8 @@ export class Liquid {
     _isStill() {
         if (this._playing || this._gain > 0 || this._motion > 0 || this._stream > 0)
             return false;
-        if (this._since < POUR_SECONDS || !this._body.settled || this._waves.active)
+        if (this._since < POUR_SECONDS || !this._body.settled ||
+            this._waves.active || this._notchActive > 0)
             return false;
         return this._palette.every((colour, i) =>
             colour.every((v, j) => v === this._paletteGoal[i][j]));

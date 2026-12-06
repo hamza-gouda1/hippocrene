@@ -3,7 +3,7 @@
 
 import {
     SpringRect, Waves, FramePacer, Envelope, approach, coverTilt, easeOutExpo,
-    evaluateThrow, foldTime, interpolateFlightRect, lerpPlayPolygons,
+    evaluateThrow, foldTime, interpolateFlightRect, lerpPlayPolygons, needsFastPacing,
     PAUSE_POLYGONS, PLAY_POLYGONS, pourStream, TEXT_SLIDE_DELAY_BASE_MS,
     TEXT_SLIDE_DURATION_MS, TEXT_SLIDE_STAGGER_MS, trackTextSlide, WAVE_COUNT,
 } from '../extension/lib/motionLogic.js';
@@ -317,6 +317,18 @@ check(approach(0, 0.1) === 0 && approach(5, 0) === 0 && approach(5, -1) === 0 &&
     check(cCalm.stream > 0 && cCalm.stream < cFull.stream, 'calm softens stream radius');
     check(pourStream(0.44, {opening: true, calm: true}).stream === 0, 'calm also snaps cleanly');
     check(pourStream(0.2, {opening: false}).stream === 0, 'closing produces no pour stream');
+}
+
+{   // needsFastPacing runs 60 fps for open, pouring, unsettled body, waves, or notch resize
+    check(!needsFastPacing(), 'defaults to false when closed and settled');
+    check(needsFastPacing({isOpen: true}), 'open card runs at 60 fps');
+    check(needsFastPacing({pouring: true}), 'active pour/retract runs at 60 fps');
+    check(needsFastPacing({bodySettled: false}), 'unsettled body runs at 60 fps');
+    check(needsFastPacing({wavesActive: true}), 'active waves run at 60 fps');
+    check(needsFastPacing({notchActive: true}), 'active closed notch resize runs at 60 fps');
+    check(!needsFastPacing({
+        isOpen: false, pouring: false, bodySettled: true, wavesActive: false, notchActive: false,
+    }), 'settled closed notch returns to 30 fps');
 }
 
 finish('motionLogic');
