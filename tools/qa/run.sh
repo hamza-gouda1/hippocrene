@@ -145,6 +145,7 @@ bus_config "$run/system" > "$base/system.conf"
 bus_config "$run/session" > "$base/session.conf"
 
 cat > "$base/inner.sh" <<'INNER'
+ulimit -f 131072
 wait_for() {
     for _ in $(seq 150); do
         [[ -e $1 ]] && return 0
@@ -166,6 +167,11 @@ gnome-shell --headless --wayland --no-x11 --wayland-display=hpqa-0 \
     "${monitor_args[@]}" > "$HPQA_OUT/shell.log" 2>&1 &
 shell=$!
 while [[ ! -e $HPQA_OUT/DONE ]] && kill -0 "$shell" 2>/dev/null; do
+    log_bytes=$(stat -c%s "$HPQA_OUT/shell.log" 2>/dev/null || echo 0)
+    if ((log_bytes > 16777216)); then
+        echo "shell.log exceeded 16 MiB; stopping runaway shell" >&2
+        break
+    fi
     sleep 0.3
 done
 pids=$(jobs -p)
