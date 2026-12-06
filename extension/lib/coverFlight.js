@@ -9,17 +9,17 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {ImageMeltEffect, cropTo, textureFor} from './cover.js';
-import {FlightSpring, FramePacer, clamp} from './motionLogic.js';
+import {FlightSpring, FramePacer, clamp, guideFlightTarget} from './motionLogic.js';
 
 const FPS = 60;
 const SPRING_PARAMS = {
     open: {
-        full: {stiffness: [250, 270, 220, 220], damping: 0.88, radiusStiffness: 240, radiusDamping: 0.88},
-        calm: {stiffness: [420, 440, 380, 380], damping: 0.94, radiusStiffness: 400, radiusDamping: 0.94},
+        full: {stiffness: [360, 380, 340, 340], damping: 0.88, radiusStiffness: 350, radiusDamping: 0.88},
+        calm: {stiffness: [760, 800, 720, 720], damping: 0.92, radiusStiffness: 740, radiusDamping: 0.92},
     },
     close: {
-        full: {stiffness: [520, 560, 580, 580], damping: 0.90, radiusStiffness: 540, radiusDamping: 0.90},
-        calm: {stiffness: [680, 720, 740, 740], damping: 0.95, radiusStiffness: 700, radiusDamping: 0.95},
+        full: {stiffness: [650, 720, 760, 760], damping: 0.90, radiusStiffness: 700, radiusDamping: 0.90},
+        calm: {stiffness: [800, 860, 900, 900], damping: 0.95, radiusStiffness: 840, radiusDamping: 0.95},
     },
 };
 
@@ -57,7 +57,11 @@ export class CoverFlight {
         this._spring = new FlightSpring();
         this._springParams = SPRING_PARAMS.open.full;
         this._active = false;
+        this._direction = 'open';
         this._getTarget = null;
+        this._getThumb = null;
+        this._getLiquidBody = null;
+        this._guidedTarget = {x: 0, y: 0, width: 1, height: 1, radius: 0};
         this._current = {x: 0, y: 0, width: 1, height: 1, radius: 0};
         this._hasCurrent = false;
         this._lastLanded = null;
@@ -94,6 +98,8 @@ export class CoverFlight {
     fly({
         from,
         getTarget,
+        getThumb = null,
+        getLiquidBody = null,
         direction = 'open',
         calm = false,
         pixbuf = null,
@@ -125,12 +131,15 @@ export class CoverFlight {
         }
 
         const dirKey = direction === 'close' ? 'close' : 'open';
+        this._direction = dirKey;
         this._springParams = SPRING_PARAMS[dirKey][calm ? 'calm' : 'full'];
         if (!wasActive)
             this._spring.start(start);
 
         const nowUs = GLib.get_monotonic_time();
         this._getTarget = getTarget;
+        this._getThumb = getThumb;
+        this._getLiquidBody = getLiquidBody;
         this._durationMs = Math.max(1, durationMs);
         this._startUs = nowUs;
         this._onEnd = onEnd;
@@ -241,13 +250,17 @@ export class CoverFlight {
         this._applyCurrent();
     }
 
-    _safeTarget() {
+    _safeCall(fn) {
         try {
-            const t = this._getTarget?.();
-            return _validRect(t) ? t : null;
+            const rect = fn?.();
+            return _validRect(rect) ? rect : null;
         } catch (e) {
             return null;
         }
+    }
+
+    _safeTarget() {
+        return this._safeCall(this._getTarget);
     }
 
     _applyCurrent() {
@@ -273,8 +286,15 @@ export class CoverFlight {
             return;
         }
         const timedOut = (nowUs - this._startUs) >= (this._durationMs + 250) * 1000;
-        this._spring.step(dt, to, this._springParams);
-        if (this._spring.isSettled(0.5, 8) || timedOut) {
+        let stepTarget = to;
+        if (this._direction === 'open' && this._getLiquidBody && this._getThumb) {
+            const body = this._safeCall(this._getLiquidBody);
+            const thumb = this._safeCall(this._getThumb);
+            if (body && thumb)
+                stepTarget = guideFlightTarget(to, thumb, body, this._guidedTarget);
+        }
+        this._spring.step(dt, stepTarget, this._springParams);
+        if ((stepTarget === to && this._spring.isSettled(0.5, 8)) || timedOut) {
             this._spring.snapTo(to);
             if (!this._apply(this._spring.current)) {
                 this.cancel();
@@ -351,6 +371,8 @@ export class CoverFlight {
             this._actor = null;
         }
         this._getTarget = null;
+        this._getThumb = null;
+        this._getLiquidBody = null;
         this._hasCurrent = false;
         const cb = this._onEnd;
         this._onEnd = null;
@@ -373,5 +395,6 @@ export class CoverFlight {
         this._pacer = null;
         this._spring = null;
         this._springParams = null;
+        this._guidedTarget = null;
     }
 }

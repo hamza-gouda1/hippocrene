@@ -118,6 +118,59 @@ function _finiteOrZero(v) {
     return Number.isFinite(v) ? v : 0;
 }
 
+/**
+ * Guides an opening cover-flight target so the cover emerges inside the
+ * expanding liquid body instead of floating in empty air during the drop.
+ * Writes into `out` when returning an intermediate target (zero allocation).
+ */
+export function guideFlightTarget(rawTarget, thumb, body, out = null) {
+    if (!rawTarget || !body || !thumb)
+        return rawTarget;
+    const pad = Math.max(2, thumb.width * 0.18);
+    const bx1 = body.x;
+    const by1 = body.y;
+    const bx2 = body.x + body.width;
+    const by2 = body.y + body.height;
+    const tx1 = rawTarget.x;
+    const ty1 = rawTarget.y;
+    const tx2 = rawTarget.x + rawTarget.width;
+    const ty2 = rawTarget.y + rawTarget.height;
+    if (bx1 <= tx1 - pad && bx2 >= tx2 + pad && by2 >= ty2 + pad)
+        return rawTarget;
+    const thumbOverlapsX = bx1 <= thumb.x + thumb.width && bx2 >= thumb.x;
+    const minPocket = Math.max(
+        thumb.height * 3.0,
+        Math.min(rawTarget.height * 0.45, thumb.height * 3.5)
+    );
+    if (!thumbOverlapsX || body.width < thumb.width + 2 * pad || body.height < minPocket)
+        return thumb;
+    const availW = clamp(body.width - 2 * pad, thumb.width, rawTarget.width);
+    const availH = clamp(body.height - 2 * pad, thumb.height, rawTarget.height);
+    const aspect = rawTarget.height > 0 ? rawTarget.width / rawTarget.height : 1;
+    let width = availW;
+    let height = width / aspect;
+    if (height > availH) {
+        height = availH;
+        width = height * aspect;
+    }
+    const maxX = Math.max(bx1 + pad, bx2 - pad - width);
+    const x = clamp(tx1, bx1 + pad, maxX);
+    const topMin = Math.min(thumb.y, by1 + pad);
+    const maxY = Math.max(topMin, by2 - pad - height);
+    const y = clamp(ty1, topMin, maxY);
+    const spanW = rawTarget.width - thumb.width;
+    const frac = Math.abs(spanW) > 1e-3 ? clamp((width - thumb.width) / spanW, 0, 1) : 1;
+    const r0 = Number.isFinite(thumb.radius) ? thumb.radius : 0;
+    const r1 = Number.isFinite(rawTarget.radius) ? rawTarget.radius : 0;
+    const dst = out ?? {x: 0, y: 0, width: 1, height: 1, radius: 0};
+    dst.x = x;
+    dst.y = y;
+    dst.width = width;
+    dst.height = height;
+    dst.radius = r0 + (r1 - r0) * frac;
+    return dst;
+}
+
 /** Pointer-driven 3D cover tilt around centre (`nx`, `ny` in -0.5..0.5). */
 export function coverTilt(nx, ny, calm = false) {
     if (!Number.isFinite(nx) || !Number.isFinite(ny))

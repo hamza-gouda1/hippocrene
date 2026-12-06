@@ -199,6 +199,8 @@ export class Notch {
         this._thumbRectFn = this._det('_thumbRect', null);
         this._cardCoverRectFn = this._det('_cardCoverRect', null);
         this._reopenFlightTargetFn = this._det('_reopenFlightTarget', null);
+        this._liquidBodyRectBuf = {x: 0, y: 0, width: 1, height: 1};
+        this._liquidBodyRectFn = this._det('_liquidBodyRect', null);
         this._flight = new CoverFlight();
 
         this._anchor = Main.panel._centerBox;
@@ -224,6 +226,10 @@ export class Notch {
 
     _reopenFlightTarget() {
         return this._card?.coverRect() ?? this._reopenCoverRect;
+    }
+
+    _liquidBodyRect() {
+        return this._liquid?.activeBodyRect(this._liquidBodyRectBuf) ?? null;
     }
 
     _onOutputChanged() {
@@ -293,6 +299,8 @@ export class Notch {
         this._thumbRectFn = null;
         this._cardCoverRectFn = null;
         this._reopenFlightTargetFn = null;
+        this._liquidBodyRectFn = null;
+        this._liquidBodyRectBuf = null;
         this._levels.stop();
         for (const object of [this._model, this._mixer, this._settings,
             this._anchor, this._holder, this._themeContext, Main.layoutManager, this._button,
@@ -771,12 +779,14 @@ export class Notch {
             const started = this._flight.fly({
                 from: this._flight.currentRect,
                 getTarget: this._reopenFlightTargetFn,
+                getThumb: this._thumbRectFn,
+                getLiquidBody: this._liquidBodyRectFn,
                 direction: 'open',
                 calm,
                 pixbuf: this._model.cover?.pixbuf ?? null,
                 texture: this._coverTexture(),
                 gain: this._model.playing ? 1 : 0,
-                durationMs: calm ? 360 : 560,
+                durationMs: calm ? 420 : 580,
                 onEnd: this._flightEndFn,
             });
             if (started)
@@ -913,12 +923,14 @@ export class Notch {
                         const started = this._flight.fly({
                             from,
                             getTarget: this._cardCoverRectFn,
+                            getThumb: this._thumbRectFn,
+                            getLiquidBody: this._liquidBodyRectFn,
                             direction: 'open',
                             calm,
                             pixbuf: this._model.cover?.pixbuf ?? null,
                             texture: this._coverTexture(),
                             gain: this._model.playing ? 1 : 0,
-                            durationMs: calm ? 360 : 560,
+                            durationMs: calm ? 420 : 580,
                             onEnd: this._flightEndFn,
                         });
                         if (!started)

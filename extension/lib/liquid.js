@@ -235,6 +235,18 @@ export class Liquid {
         return this._card !== null;
     }
 
+    /** Writes the animated liquid body rect (stage coords) into `out` while open or unsettled. */
+    activeBodyRect(out) {
+        if (!this.actor || !this._body || (!this._card && this._body.settled))
+            return null;
+        const dst = out ?? {x: 0, y: 0, width: 1, height: 1};
+        dst.x = this._body.pos[0];
+        dst.y = this._body.pos[1];
+        dst.width = this._body.pos[2];
+        dst.height = this._body.pos[3];
+        return dst;
+    }
+
     /** Sets `parent`'s stage position so liquid geometry stays in stage coordinates. */
     setOrigin(x, y) {
         if (!this.actor || !Number.isFinite(x) || !Number.isFinite(y))

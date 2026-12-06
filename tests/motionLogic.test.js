@@ -3,10 +3,10 @@
 
 import {
     closeMergeFactor, FlightSpring, SpringRect, SpringValue, Waves, FramePacer, Envelope,
-    approach, coverTilt, easeOutExpo, evaluateThrow, foldTime, lerpPlayPolygons,
-    needsFastPacing, normalizeNotchRect, PAUSE_POLYGONS, PLAY_POLYGONS, pourStream,
-    shouldSkipDrop, TEXT_SLIDE_DELAY_BASE_MS, TEXT_SLIDE_DURATION_MS, TEXT_SLIDE_STAGGER_MS,
-    trackTextSlide, WAVE_COUNT,
+    approach, coverTilt, easeOutExpo, evaluateThrow, foldTime, guideFlightTarget,
+    lerpPlayPolygons, needsFastPacing, normalizeNotchRect, PAUSE_POLYGONS, PLAY_POLYGONS,
+    pourStream, shouldSkipDrop, TEXT_SLIDE_DELAY_BASE_MS, TEXT_SLIDE_DURATION_MS,
+    TEXT_SLIDE_STAGGER_MS, trackTextSlide, WAVE_COUNT,
 } from '../extension/lib/motionLogic.js';
 import {check, finish} from './support/check.js';
 
@@ -406,6 +406,56 @@ check(approach(0, 0.1) === 0 && approach(5, 0) === 0 && approach(5, -1) === 0 &&
         `tuned open bottom overshoot sits around 3-5% (${bottomOvershootPct.toFixed(2)}%)`);
     check(maxCenterDrift < 1e-6,
         `tuned open keeps horizontal center symmetric (drift=${maxCenterDrift})`);
+}
+
+{   // guideFlightTarget keeps opening cover inside the expanding liquid body
+    const raw = {x: 758, y: 58, width: 148, height: 148, radius: 14};
+    const thumb = {x: 803, y: 5, width: 22, height: 22, radius: 11};
+    const out = {x: 0, y: 0, width: 1, height: 1, radius: 0};
+
+    // During early droplet pour (too narrow/short or not overlapping thumb X), stay at thumb
+    check(guideFlightTarget(raw, thumb, {x: 926, y: 58, width: 68, height: 68}) === thumb,
+        'guideFlightTarget holds at thumb when droplet does not overlap thumb');
+    check(guideFlightTarget(raw, thumb, {x: 795, y: 30, width: 320, height: 50}) === thumb,
+        'guideFlightTarget holds at thumb while pocket is shallower than minPocket');
+
+    // Once liquid encloses rawTarget + padding, returns rawTarget unchanged
+    check(guideFlightTarget(raw, thumb, {x: 740, y: 42, width: 440, height: 393}, out) === raw,
+        'guideFlightTarget hands straight to rawTarget once enclosed');
+
+    // Intermediate bloom steers inside liquid bounds, keeps aspect ratio, and writes in-place into out
+    const mid = {x: 800, y: 44, width: 320, height: 269};
+    const gLtr = guideFlightTarget(raw, thumb, mid, out);
+    check(gLtr === out, 'guideFlightTarget reuses caller-provided out object without allocating');
+    check(gLtr.x >= mid.x && gLtr.x + gLtr.width <= mid.x + mid.width &&
+        gLtr.y >= thumb.y && gLtr.y + gLtr.height <= mid.y + mid.height &&
+        Math.abs(gLtr.width - gLtr.height) < 1e-6,
+    `guideFlightTarget fits intermediate LTR cover inside liquid (${gLtr.x},${gLtr.y},${gLtr.width}x${gLtr.height})`);
+
+    // RTL symmetric layout
+    const rawRtl = {x: 1014, y: 58, width: 148, height: 148, radius: 14};
+    const thumbRtl = {x: 1095, y: 5, width: 22, height: 22, radius: 11};
+    const outRtl = {x: 0, y: 0, width: 1, height: 1, radius: 0};
+    const gRtl = guideFlightTarget(rawRtl, thumbRtl, mid, outRtl);
+    check(gRtl.x >= mid.x && gRtl.x + gRtl.width <= mid.x + mid.width &&
+        gRtl.y >= thumbRtl.y && gRtl.y + gRtl.height <= mid.y + mid.height &&
+        Math.abs(gRtl.width - gRtl.height) < 1e-6,
+    `guideFlightTarget fits intermediate RTL cover inside liquid (${gRtl.x},${gRtl.y},${gRtl.width}x${gRtl.height})`);
+
+    // 2x HiDPI scaling invariance
+    const scale2x = r => ({
+        x: r.x * 2, y: r.y * 2, width: r.width * 2, height: r.height * 2,
+        radius: (r.radius ?? 0) * 2,
+    });
+    const out2x = {x: 0, y: 0, width: 1, height: 1, radius: 0};
+    const g2x = guideFlightTarget(scale2x(raw), scale2x(thumb), scale2x(mid), out2x);
+    check(Math.abs(g2x.x - gLtr.x * 2) < 1e-6 && Math.abs(g2x.width - gLtr.width * 2) < 1e-6,
+        'guideFlightTarget scales identically at 2x');
+
+    // Graceful null/missing input fallback
+    check(guideFlightTarget(raw, null, mid, out) === raw &&
+        guideFlightTarget(raw, thumb, null, out) === raw,
+    'guideFlightTarget returns rawTarget on null inputs');
 }
 
 finish('motionLogic');
