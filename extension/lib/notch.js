@@ -29,7 +29,7 @@ const BARS = 4;
 const BAR_REST = 0.22;
 const VOLUME_STEP = 0.05;
 const FULL_HEIGHT_INSET = 2;
-const ENTRANCE_DELAY = 240;
+const ENTRANCE_DELAY = 140;
 
 function _validRect(rect) {
     return !!rect && Number.isFinite(rect.x) && Number.isFinite(rect.y) &&
@@ -601,8 +601,8 @@ export class Notch {
             this._title.ease({
                 opacity: 255,
                 translation_y: 0,
-                duration: 460,
-                mode: Clutter.AnimationMode.EASE_OUT_EXPO,
+                duration: 300,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
             });
         }
     }
@@ -642,8 +642,8 @@ export class Notch {
         if (this._title.mapped) {
             this._title.ease({
                 width,
-                duration: 650,
-                mode: Clutter.AnimationMode.EASE_OUT_EXPO,
+                duration: 300,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
             });
         } else {
             this._title.width = width;
@@ -821,13 +821,13 @@ export class Notch {
         }
         const rows = flyOpen ? this._card.entranceActors : this._card.actor.get_children();
         rows.forEach((row, i) => {
-            row.set({opacity: 0, translation_y: 34});
+            row.set({opacity: 0, translation_y: 22});
             row.ease({
                 opacity: 255,
                 translation_y: 0,
-                delay: ENTRANCE_DELAY + 75 * i,
-                duration: 700,
-                mode: Clutter.AnimationMode.EASE_OUT_EXPO,
+                delay: ENTRANCE_DELAY + 50 * i,
+                duration: 420,
+                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
             });
         });
         const r = this._readAnchorRect();
