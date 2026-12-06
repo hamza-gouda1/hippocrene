@@ -9,9 +9,19 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {ImageMeltEffect, cropTo, textureFor} from './cover.js';
-import {FramePacer, clamp, interpolateFlightRect} from './motionLogic.js';
+import {FlightSpring, FramePacer, clamp} from './motionLogic.js';
 
 const FPS = 60;
+const SPRING_PARAMS = {
+    open: {
+        full: {stiffness: [250, 270, 220, 220], damping: 0.88, radiusStiffness: 240, radiusDamping: 0.88},
+        calm: {stiffness: [420, 440, 380, 380], damping: 0.94, radiusStiffness: 400, radiusDamping: 0.94},
+    },
+    close: {
+        full: {stiffness: [520, 560, 580, 580], damping: 0.90, radiusStiffness: 540, radiusDamping: 0.90},
+        calm: {stiffness: [680, 720, 740, 740], damping: 0.95, radiusStiffness: 700, radiusDamping: 0.95},
+    },
+};
 
 function _validRect(rect) {
     return !!rect &&
@@ -44,13 +54,15 @@ export class CoverFlight {
         this._lastEmptyRadius = -1;
         this._timeline = null;
         this._pacer = new FramePacer(FPS);
+        this._spring = new FlightSpring();
+        this._springParams = SPRING_PARAMS.open.full;
         this._active = false;
-        this._from = null;
         this._getTarget = null;
-        this._current = null;
+        this._current = {x: 0, y: 0, width: 1, height: 1, radius: 0};
+        this._hasCurrent = false;
         this._lastLanded = null;
         this._startUs = 0;
-        this._durationMs = 540;
+        this._durationMs = 560;
         this._gain = 1;
         this._pixbuf = null;
         this._onEnd = null;
@@ -72,14 +84,24 @@ export class CoverFlight {
     }
 
     get currentRect() {
-        return this._current ? {...this._current} : null;
+        return this._hasCurrent ? {...this._current} : null;
     }
 
     get lastLandedRect() {
         return this._lastLanded ? {...this._lastLanded} : null;
     }
 
-    fly({from, getTarget, pixbuf = null, texture = null, gain = 1, durationMs = 540, onEnd = null}) {
+    fly({
+        from,
+        getTarget,
+        direction = 'open',
+        calm = false,
+        pixbuf = null,
+        texture = null,
+        gain = 1,
+        durationMs = 560,
+        onEnd = null,
+    }) {
         const activeCb = this._onEnd;
         if (this._destroyed || !St.Settings.get().enable_animations) {
             this.cancel();
@@ -87,7 +109,8 @@ export class CoverFlight {
                 onEnd?.();
             return false;
         }
-        const start = this._active && this._current ? {...this._current} : _copyRect(from);
+        const wasActive = this._active;
+        const start = wasActive && this._hasCurrent ? {...this._current} : _copyRect(from);
         let target = null;
         try {
             target = getTarget?.();
@@ -101,8 +124,12 @@ export class CoverFlight {
             return false;
         }
 
+        const dirKey = direction === 'close' ? 'close' : 'open';
+        this._springParams = SPRING_PARAMS[dirKey][calm ? 'calm' : 'full'];
+        if (!wasActive)
+            this._spring.start(start);
+
         const nowUs = GLib.get_monotonic_time();
-        this._from = start;
         this._getTarget = getTarget;
         this._durationMs = Math.max(1, durationMs);
         this._startUs = nowUs;
@@ -132,7 +159,7 @@ export class CoverFlight {
         }
 
         this._applyCover(pixbuf, gain, texture);
-        if (!this._apply(0)) {
+        if (!this._apply(this._spring.current)) {
             this.cancel();
             return false;
         }
@@ -144,7 +171,6 @@ export class CoverFlight {
             return GLib.SOURCE_REMOVE;
         });
         this._pacer.reset();
-        this._pacer.tick(nowUs);
         if (!this._timeline.is_playing())
             this._timeline.start();
         return true;
@@ -154,7 +180,7 @@ export class CoverFlight {
         if (this._destroyed)
             return;
         this._applyCover(pixbuf, gain, texture);
-        if (this._active && this._current)
+        if (this._active && this._hasCurrent)
             this._applyCurrent();
     }
 
@@ -174,7 +200,7 @@ export class CoverFlight {
             try {
                 let tex = texture;
                 if (!tex) {
-                    const ref = this._safeTarget() ?? this._current ?? this._from;
+                    const ref = this._safeTarget() ?? (this._hasCurrent ? this._current : this._spring.current);
                     const aspect = ref && ref.height > 0 ? ref.width / ref.height : 1;
                     tex = textureFor(cropTo(pixbuf, aspect));
                 }
@@ -197,7 +223,7 @@ export class CoverFlight {
             this._effect = null;
         }
         if (!this._empty) {
-            const ref = this._safeTarget() ?? this._current ?? this._from;
+            const ref = this._safeTarget() ?? (this._hasCurrent ? this._current : this._spring.current);
             const px = Math.max(12, Math.round((ref?.width ?? 48) * 0.36 /
                 St.ThemeContext.get_for_stage(global.stage).scale_factor));
             this._empty = new St.Bin({
@@ -227,9 +253,7 @@ export class CoverFlight {
     _applyCurrent() {
         if (!this._active)
             return;
-        const progress = clamp((GLib.get_monotonic_time() - this._startUs) /
-            (this._durationMs * 1000), 0, 1);
-        this._apply(progress);
+        this._apply(this._spring.current);
     }
 
     _onFrame() {
@@ -240,27 +264,39 @@ export class CoverFlight {
             return;
         }
         const nowUs = GLib.get_monotonic_time();
-        if (this._pacer.tick(nowUs) === 0)
+        const dt = this._pacer.tick(nowUs);
+        if (dt === 0)
             return;
-        const progress = clamp((nowUs - this._startUs) / (this._durationMs * 1000), 0, 1);
-        if (!this._apply(progress)) {
+        const to = this._safeTarget();
+        if (!to) {
             this.cancel();
             return;
         }
-        if (progress >= 1) {
-            this._lastLanded = this._current ? {...this._current} : null;
+        const timedOut = (nowUs - this._startUs) >= (this._durationMs + 250) * 1000;
+        this._spring.step(dt, to, this._springParams);
+        if (this._spring.isSettled(0.5, 8) || timedOut) {
+            this._spring.snapTo(to);
+            if (!this._apply(this._spring.current)) {
+                this.cancel();
+                return;
+            }
+            this._lastLanded = {...to};
             this._clear(true);
+            return;
         }
+        if (!this._apply(this._spring.current))
+            this.cancel();
     }
 
-    _apply(progress) {
-        if (!this._actor || !this._from)
+    _apply(rect) {
+        if (!this._actor || !rect)
             return false;
-        const to = this._safeTarget();
-        if (!to)
-            return false;
-        const rect = interpolateFlightRect(this._from, to, progress);
-        this._current = rect;
+        this._current.x = rect.x;
+        this._current.y = rect.y;
+        this._current.width = rect.width;
+        this._current.height = rect.height;
+        this._current.radius = rect.radius;
+        this._hasCurrent = true;
         this._actor.set_position(rect.x, rect.y);
         this._actor.set_size(rect.width, rect.height);
         const radius = Math.min(rect.radius, rect.width / 2, rect.height / 2);
@@ -314,18 +350,12 @@ export class CoverFlight {
             this._actor.destroy();
             this._actor = null;
         }
-        this._from = null;
         this._getTarget = null;
-        this._current = null;
+        this._hasCurrent = false;
         const cb = this._onEnd;
         this._onEnd = null;
         if (notify)
             cb?.();
-    }
-
-    hold() {
-        if (this._active && this._timeline?.is_playing())
-            this._timeline.stop();
     }
 
     cancel() {
@@ -341,5 +371,7 @@ export class CoverFlight {
         this._pixbuf = null;
         this._lastLanded = null;
         this._pacer = null;
+        this._spring = null;
+        this._springParams = null;
     }
 }

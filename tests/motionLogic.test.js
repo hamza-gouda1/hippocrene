@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Hamza Gouda
 
 import {
-    SpringRect, Waves, FramePacer, Envelope, approach, coverTilt, easeOutExpo,
-    evaluateThrow, foldTime, interpolateFlightRect, lerpPlayPolygons, needsFastPacing,
-    normalizeNotchRect, PAUSE_POLYGONS, PLAY_POLYGONS, pourStream, shouldSkipDrop,
-    TEXT_SLIDE_DELAY_BASE_MS, TEXT_SLIDE_DURATION_MS, TEXT_SLIDE_STAGGER_MS,
+    FlightSpring, SpringRect, SpringValue, Waves, FramePacer, Envelope, approach, coverTilt,
+    easeOutExpo, evaluateThrow, foldTime, lerpPlayPolygons,
+    needsFastPacing, normalizeNotchRect, PAUSE_POLYGONS, PLAY_POLYGONS, pourStream,
+    shouldSkipDrop, TEXT_SLIDE_DELAY_BASE_MS, TEXT_SLIDE_DURATION_MS, TEXT_SLIDE_STAGGER_MS,
     trackTextSlide, WAVE_COUNT,
 } from '../extension/lib/motionLogic.js';
 import {check, finish} from './support/check.js';
@@ -257,36 +257,6 @@ check(approach(0, 0.1) === 0 && approach(5, 0) === 0 && approach(5, -1) === 0 &&
         'trackTextSlide NaN settles cleanly');
 }
 
-{   // interpolateFlightRect: endpoints, moving targets and mid-flight reversal
-    const thumb = {x: 800, y: 12, width: 22, height: 22, radius: 11};
-    const card = {x: 758, y: 74, width: 148, height: 148, radius: 16};
-    const atStart = interpolateFlightRect(thumb, card, 0);
-    check(atStart.x === thumb.x && atStart.width === thumb.width && atStart.radius === thumb.radius,
-        'flight starts at source rect');
-    const atEnd = interpolateFlightRect(thumb, card, 1);
-    check(Math.abs(atEnd.x - card.x) < 1e-6 && Math.abs(atEnd.y - card.y) < 1e-6 &&
-        Math.abs(atEnd.width - card.width) < 1e-6 && Math.abs(atEnd.height - card.height) < 1e-6 &&
-        Math.abs(atEnd.radius - card.radius) < 1e-6, 'flight ends at exact target rect');
-
-    const mid = interpolateFlightRect(thumb, card, 0.35);
-    const shiftedCard = {x: 702, y: 90, width: 148, height: 148, radius: 16};
-    const shiftedEnd = interpolateFlightRect(thumb, shiftedCard, 1);
-    check(Math.abs(shiftedEnd.x - shiftedCard.x) < 1e-6 &&
-        Math.abs(shiftedEnd.y - shiftedCard.y) < 1e-6,
-    'dynamic target change lands within sub-pixel precision');
-
-    const movedThumb = {x: 830, y: 12, width: 22, height: 22, radius: 11};
-    const revStart = interpolateFlightRect(mid, movedThumb, 0);
-    const revEnd = interpolateFlightRect(mid, movedThumb, 1);
-    check(Math.abs(revStart.x - mid.x) < 1e-6 &&
-        Math.abs(revEnd.x - movedThumb.x) < 1e-6 &&
-        Math.abs(revEnd.width - movedThumb.width) < 1e-6,
-    'mid-flight reversal starts from current rect and lands at target');
-    const invalid = interpolateFlightRect(null, {x: NaN, y: 5, width: -2, height: NaN, radius: -1}, NaN);
-    check(invalid.width === 1 && invalid.height === 1 && invalid.radius === 0 &&
-        Number.isFinite(invalid.x), 'invalid flight inputs stay finite and positive');
-}
-
 {   // array damping keeps the top edge from overshooting while the bottom stays springy
     const s = new SpringRect();
     s.aim(748, 54, 68, 68);
@@ -370,6 +340,40 @@ check(approach(0, 0.1) === 0 && approach(5, 0) === 0 && approach(5, -1) === 0 &&
     check(shouldSkipDrop(40, 100, 68), 'tall closing body skips drop phase');
     check(!shouldSkipDrop(NaN, 100, 68) && !shouldSkipDrop(100, 100, 0),
         'invalid dimensions return false');
+}
+
+{   // SpringValue & FlightSpring carry velocity cleanly across reversals and settle smoothly
+    const v1 = new SpringValue(10);
+    const v2 = new SpringValue(10);
+    v1.aim(50);
+    v2.aim(50);
+    v1.step(1 / 60, 240, 0.88);
+    v1.step(1 / 60, 240, 0.88);
+    v2.step(2 / 60, 240, 0.88);
+    check(near(v1.pos, v2.pos, 1e-9) && near(v1.vel, v2.vel, 1e-9),
+        'SpringValue step is independent of step size');
+
+    const thumb = {x: 800, y: 12, width: 22, height: 22, radius: 11};
+    const card = {x: 758, y: 74, width: 148, height: 148, radius: 16};
+    const fs = new FlightSpring();
+    fs.start(thumb);
+    check(fs.current.x === thumb.x && fs.current.width === thumb.width, 'FlightSpring starts at source');
+    const step1 = fs.step(1 / 60, card);
+    check(Math.abs(step1.x - thumb.x) < 4 && Math.abs(step1.width - thumb.width) < 6,
+        `first-frame step accelerates gradually without teleporting (dx=${thumb.x - step1.x}, dw=${step1.width - thumb.width})`);
+    for (let i = 0; i < 8; i++)
+        fs.step(1 / 60, card);
+    const beforeRevX = fs.current.x;
+    const beforeRevW = fs.current.width;
+    const afterRev = fs.step(1 / 60, thumb);
+    // Still moving slightly toward card or decelerating smoothly due to carried momentum
+    check(Math.abs(afterRev.x - beforeRevX) < 10 && Math.abs(afterRev.width - beforeRevW) < 12,
+        'mid-flight reversal carries momentum without discontinuous jump');
+    for (let i = 0; i < 60; i++)
+        fs.step(1 / 60, thumb, {stiffness: [520, 560, 580, 580], damping: 0.90, radiusStiffness: 540, radiusDamping: 0.90});
+    check(fs.isSettled() && Math.abs(fs.current.x - thumb.x) < 0.5 &&
+        Math.abs(fs.current.width - thumb.width) < 0.5 && Math.abs(fs.current.radius - thumb.radius) < 0.5,
+    'FlightSpring settles within sub-pixel precision on reversed target');
 }
 
 finish('motionLogic');

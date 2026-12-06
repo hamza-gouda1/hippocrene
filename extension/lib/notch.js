@@ -70,10 +70,10 @@ class CardMenu extends PopupMenu.PopupMenu {
     open(_animate) {
         if (this.isOpen)
             return;
-        super.open(BoxPointer.PopupAnimation.NONE);
         // The button stays the source actor. The Shell uses it to switch menus
         // as the pointer moves, and the anchor would include the clock.
         this._boxPointer.setPosition(this._anchor, 0.5);
+        super.open(BoxPointer.PopupAnimation.NONE);
         // Move focus into the menu so pressing Space toggles playback rather
         // than hitting PanelMenu.Button / PopupMenu's Space-to-close handler.
         this.actor?.grab_key_focus();
@@ -189,6 +189,7 @@ export class Notch {
         this._pendingFlightTimer = 0;
         this._openFlightRetries = 0;
         this._lastCardCoverRect = null;
+        this._reopenCoverRect = null;
         this._anchorAlloc = null;
         this._holderPos = null;
         this._detachables = [];
@@ -196,6 +197,7 @@ export class Notch {
         this._flightEndFn = this._det('_onFlightEnd');
         this._thumbRectFn = this._det('_thumbRect', null);
         this._cardCoverRectFn = this._det('_cardCoverRect', null);
+        this._reopenFlightTargetFn = this._det('_reopenFlightTarget', null);
         this._flight = new CoverFlight();
 
         this._anchor = Main.panel._centerBox;
@@ -217,6 +219,10 @@ export class Notch {
 
     _cardCoverRect() {
         return this._card?.coverRect() ?? null;
+    }
+
+    _reopenFlightTarget() {
+        return this._card?.coverRect() ?? this._reopenCoverRect;
     }
 
     _onOutputChanged() {
@@ -276,6 +282,7 @@ export class Notch {
         this._clearPendingFlightTimer();
         this._openFlightRetries = 0;
         this._lastCardCoverRect = null;
+        this._reopenCoverRect = null;
         this._anchorAlloc = null;
         this._holderPos = null;
         this._flight?.destroy();
@@ -284,6 +291,7 @@ export class Notch {
         this._flightEndFn = null;
         this._thumbRectFn = null;
         this._cardCoverRectFn = null;
+        this._reopenFlightTargetFn = null;
         this._levels.stop();
         for (const object of [this._model, this._mixer, this._settings,
             this._anchor, this._holder, this._themeContext, Main.layoutManager, this._button,
@@ -515,6 +523,7 @@ export class Notch {
             this._button.menu.close(BoxPointer.PopupAnimation.NONE);
         if (!shown || this._card?.isStream) {
             this._lastCardCoverRect = null;
+            this._reopenCoverRect = null;
             this._abandonPendingOpenFlight();
         }
         this._button.visible = shown;
@@ -653,8 +662,10 @@ export class Notch {
         if (!this._button || !this._card)
             return;
         const rect = this._card.coverRect();
-        if (rect)
+        if (rect) {
             this._lastCardCoverRect = rect;
+            this._reopenCoverRect = rect;
+        }
     }
 
     _clearPendingFlightTimer() {
@@ -684,6 +695,7 @@ export class Notch {
     }
 
     _onFlightEnd() {
+        this._reopenCoverRect = null;
         if (this._thumb?.actor)
             this._thumb.actor.opacity = 255;
         if (this._card?.coverActor)
@@ -727,6 +739,8 @@ export class Notch {
                 const started = this._flight.fly({
                     from,
                     getTarget: this._thumbRectFn,
+                    direction: 'close',
+                    calm,
                     pixbuf: this._model.cover?.pixbuf ?? null,
                     texture: this._coverTexture(),
                     gain: this._model.playing ? 1 : 0,
@@ -737,6 +751,7 @@ export class Notch {
                     this._onFlightEnd();
             } else {
                 this._lastCardCoverRect = null;
+                this._reopenCoverRect = null;
                 this._flight?.cancel();
                 this._onFlightEnd();
             }
@@ -744,19 +759,41 @@ export class Notch {
         }
         let flyOpen = false;
         this._openFlightRetries = 0;
-        if (canFly) {
-            const from = this._flight?.active ? this._flight.currentRect : this._thumbRect();
+        const wasFlying = Boolean(this._flight?.active);
+        if (canFly && wasFlying && (this._card.coverRect() ?? this._reopenCoverRect)) {
+            this._clearPendingFlightTimer();
+            this._pendingOpenFlight = null;
+            if (this._thumb?.actor)
+                this._thumb.actor.opacity = 0;
+            if (this._card.coverActor)
+                this._card.coverActor.opacity = 0;
+            const started = this._flight.fly({
+                from: this._flight.currentRect,
+                getTarget: this._reopenFlightTargetFn,
+                direction: 'open',
+                calm,
+                pixbuf: this._model.cover?.pixbuf ?? null,
+                texture: this._coverTexture(),
+                gain: this._model.playing ? 1 : 0,
+                durationMs: calm ? 360 : 560,
+                onEnd: this._flightEndFn,
+            });
+            if (started)
+                flyOpen = true;
+            else
+                this._onFlightEnd();
+        } else if (canFly) {
+            const from = wasFlying ? this._flight.currentRect : this._thumbRect();
             if (from) {
-                this._flight?.hold();
                 this._pendingOpenFlight = from;
                 if (this._thumb?.actor)
-                    this._thumb.actor.opacity = 255;
+                    this._thumb.actor.opacity = wasFlying ? 0 : 255;
                 if (this._card.coverActor)
                     this._card.coverActor.opacity = 0;
                 flyOpen = true;
             }
         }
-        if (flyOpen) {
+        if (flyOpen && this._pendingOpenFlight) {
             this._clearPendingFlightTimer();
             this._pendingFlightTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 300, () => {
                 this._pendingFlightTimer = 0;
@@ -764,9 +801,10 @@ export class Notch {
                     this._abandonPendingOpenFlight();
                 return GLib.SOURCE_REMOVE;
             });
-        } else {
+        } else if (!flyOpen) {
             this._clearPendingFlightTimer();
             this._pendingOpenFlight = null;
+            this._reopenCoverRect = null;
             this._flight?.cancel();
             this._onFlightEnd();
         }
@@ -874,10 +912,12 @@ export class Notch {
                         const started = this._flight.fly({
                             from,
                             getTarget: this._cardCoverRectFn,
+                            direction: 'open',
+                            calm,
                             pixbuf: this._model.cover?.pixbuf ?? null,
                             texture: this._coverTexture(),
                             gain: this._model.playing ? 1 : 0,
-                            durationMs: calm ? 340 : 540,
+                            durationMs: calm ? 360 : 560,
                             onEnd: this._flightEndFn,
                         });
                         if (!started)

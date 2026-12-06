@@ -118,23 +118,6 @@ function _finiteOrZero(v) {
     return Number.isFinite(v) ? v : 0;
 }
 
-/** Smoothly interpolates `{x, y, width, height, radius}` towards a live `to` rect. */
-export function interpolateFlightRect(from, to, progress) {
-    const t = easeOutExpo(clamp(progress, 0, 1));
-    const lerp = (a, b) => {
-        const fa = _finiteOrZero(a);
-        const fb = _finiteOrZero(b);
-        return fa + (fb - fa) * t;
-    };
-    return {
-        x: lerp(from?.x, to?.x),
-        y: lerp(from?.y, to?.y),
-        width: Math.max(1, lerp(from?.width, to?.width)),
-        height: Math.max(1, lerp(from?.height, to?.height)),
-        radius: Math.max(0, lerp(from?.radius, to?.radius)),
-    };
-}
-
 /** Pointer-driven 3D cover tilt around centre (`nx`, `ny` in -0.5..0.5). */
 export function coverTilt(nx, ny, calm = false) {
     if (!Number.isFinite(nx) || !Number.isFinite(ny))
@@ -297,6 +280,118 @@ export class SpringRect {
                 return false;
         }
         return true;
+    }
+}
+
+/** Exact analytical 1D damped harmonic spring. */
+export class SpringValue {
+    constructor(initial = 0) {
+        this.pos = Number.isFinite(initial) ? initial : 0;
+        this.vel = 0;
+        this.target = this.pos;
+    }
+
+    aim(target) {
+        if (Number.isFinite(target))
+            this.target = target;
+    }
+
+    snap(value = this.target) {
+        this.pos = Number.isFinite(value) ? value : 0;
+        this.target = this.pos;
+        this.vel = 0;
+    }
+
+    step(dt, stiffness = 280, damping = 0.85) {
+        if (!Number.isFinite(dt) || !(dt > 0))
+            return;
+        const k = Math.max(1, Number(stiffness) || 280);
+        const zeta = clamp(damping, 0.05, 0.995);
+        const omega = Math.sqrt(k);
+        const decay = zeta * omega;
+        const ringing = omega * Math.sqrt(1 - zeta * zeta);
+        const offset = this.pos - this.target;
+        const b = (this.vel + decay * offset) / ringing;
+        const fade = Math.exp(-decay * dt);
+        const c = Math.cos(ringing * dt);
+        const s = Math.sin(ringing * dt);
+        this.pos = this.target + fade * (offset * c + b * s);
+        this.vel = fade * ((b * ringing - decay * offset) * c -
+            (offset * ringing + decay * b) * s);
+    }
+}
+
+/**
+ * Velocity-carrying 5-axis spring [x, y, width, height, radius] for the cover flight.
+ * Retargets smoothly without velocity resets across mid-flight reversals or layout shifts.
+ */
+export class FlightSpring {
+    constructor() {
+        this._rect = new SpringRect();
+        this._radius = new SpringValue();
+        this.current = {x: 0, y: 0, width: 1, height: 1, radius: 0};
+    }
+
+    start(rect) {
+        if (!rect)
+            return;
+        const x = _finiteOrZero(rect.x);
+        const y = _finiteOrZero(rect.y);
+        const w = Number.isFinite(rect.width) && rect.width > 0 ? rect.width : 1;
+        const h = Number.isFinite(rect.height) && rect.height > 0 ? rect.height : 1;
+        const r = Number.isFinite(rect.radius) && rect.radius >= 0 ? rect.radius : 0;
+        this._rect.aim(x, y, w, h);
+        this._rect.snap();
+        this._radius.snap(r);
+        this._syncCurrent();
+    }
+
+    step(dt, target, {
+        stiffness = [250, 270, 220, 220],
+        damping = 0.88,
+        radiusStiffness = 240,
+        radiusDamping = 0.88,
+    } = {}) {
+        if (!target)
+            return this.current;
+        const tx = _finiteOrZero(target.x);
+        const ty = _finiteOrZero(target.y);
+        const tw = Number.isFinite(target.width) && target.width > 0 ? target.width : 1;
+        const th = Number.isFinite(target.height) && target.height > 0 ? target.height : 1;
+        const tr = Number.isFinite(target.radius) && target.radius >= 0 ? target.radius : 0;
+        this._rect.aim(tx, ty, tw, th);
+        this._radius.aim(tr);
+        if (Number.isFinite(dt) && dt > 0) {
+            this._rect.step(dt, stiffness, damping);
+            this._radius.step(dt, radiusStiffness, radiusDamping);
+        }
+        this._syncCurrent();
+        return this.current;
+    }
+
+    isSettled(posTol = 0.5, velTol = 8) {
+        for (let i = 0; i < 4; i++) {
+            if (Math.abs(this._rect.pos[i] - this._rect.target[i]) > posTol ||
+                Math.abs(this._rect.vel[i]) > velTol)
+                return false;
+        }
+        if (Math.abs(this._radius.pos - this._radius.target) > posTol ||
+            Math.abs(this._radius.vel) > velTol)
+            return false;
+        return true;
+    }
+
+    snapTo(target) {
+        this.start(target);
+        return this.current;
+    }
+
+    _syncCurrent() {
+        this.current.x = this._rect.pos[0];
+        this.current.y = this._rect.pos[1];
+        this.current.width = Math.max(1, this._rect.pos[2]);
+        this.current.height = Math.max(1, this._rect.pos[3]);
+        this.current.radius = Math.max(0, this._radius.pos);
     }
 }
 
