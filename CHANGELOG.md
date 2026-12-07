@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Smoother notch animations. The liquid opens and closes with less wobble and settles sooner, the pour is shorter, and the card's rows now land as the liquid comes to rest. The notch title widens and narrows in step with the notch.
+- The cover flies between the top bar and the card on a spring, emerging inside the liquid as it opens and turning around smoothly if you close or reopen the card mid-flight.
+- The card is centered under the whole notch, clock included, instead of under the player button.
+
+### Fixed
+
+- Reopening the card while it was closing yanked the liquid back to a drop first. It now continues from where it is.
+- The liquid could stretch or slide sideways for a frame while the notch title changed width.
+- When the player joined or left the clock, the notch could show the wrong height or a gap for one frame.
+- Opening a drawer in the card (sound output, apps, queue, lyrics) made the card jump by a few pixels.
+
 ## [0.1.5] - 2026-12-05
 
 ### Added
