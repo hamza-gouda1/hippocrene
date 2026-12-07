@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-07
+
 ### Changed
 
 - Smoother notch animations. The liquid opens and closes with less wobble and settles sooner, the pour is shorter, and the card's rows now land as the liquid comes to rest. The notch title widens and narrows in step with the notch.
@@ -82,7 +84,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional Spotify integration (`SpotifyHost`, `spotifyAuth.js`, `spotifyClient.js`, `spotifySecret.js`): Like button with spark burst and collapsed-by-default `"Up next"` queue drawer using PKCE with loopback callback (`http://127.0.0.1/callback`), async Secret Service (`libsecret`) token storage, and zero loaded modules or background activity when signed out.
 - User-local installer (`install.sh`), uninstaller (`uninstall.sh`), repeatable allowlisted zip packager (`tools/package.sh`), repository hygiene check (`tools/check-repo.sh`), unit tests (`tests/run.sh`), Preferences Broadway smoke test (`tools/qa/test-prefs.sh`), packaging tests (`tests/test-install.sh`), headless GNOME Shell QA harness (`tools/qa/run.sh`), translation template (`po/hippocrene.pot`), and Arabic translation (`po/ar.po`).
 
-[Unreleased]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.2...v0.1.3

@@ -6,5 +6,5 @@
   "settings-schema": "org.gnome.shell.extensions.hippocrene",
   "gettext-domain": "hippocrene",
   "url": "https://github.com/hamza-gouda1/hippocrene",
-  "version-name": "0.1.5"
+  "version-name": "0.1.6"
 }
