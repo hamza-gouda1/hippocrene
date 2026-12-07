@@ -70,10 +70,11 @@ class CardMenu extends PopupMenu.PopupMenu {
     open(_animate) {
         if (this.isOpen)
             return;
-        // The button stays the source actor. The Shell uses it to switch menus
-        // as the pointer moves, and the anchor would include the clock.
-        this._boxPointer.setPosition(this._anchor, 0.5);
         super.open(BoxPointer.PopupAnimation.NONE);
+        // PopupMenu.open() places the box under the source actor, so the anchor
+        // is set after it. The button stays the source actor. The Shell uses it
+        // to switch menus as the pointer moves, and the anchor would include the clock.
+        this._boxPointer.setPosition(this._anchor, 0.5);
         // Move focus into the menu so pressing Space toggles playback rather
         // than hitting PanelMenu.Button / PopupMenu's Space-to-close handler.
         this.actor?.grab_key_focus();
