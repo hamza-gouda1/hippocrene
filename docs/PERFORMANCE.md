@@ -11,7 +11,7 @@ This document records measured memory, frame-rate, contrast, soak, and helper be
   - All memory measurements occur **before** taking any `Shell.Screenshot` (capturing screenshots allocates extra compositor buffers that inflate PSS).
   - Baseline readings wait for GNOME Shell startup/overview settle before comparing extension vs control deltas.
 
-## Shell + graphics memory budget (`<= 10.0 MB` closed target; `<= 10.9 MB` accepted open PSS)
+## Shell + graphics memory budget (`<= 10.0 MB` closed target; `<= 11.5 MB` accepted open PSS)
 
 ### Alternating control vs extension pairs (5 runs each, Intel Mesa, headless)
 
@@ -35,17 +35,19 @@ Totals clamp negative GPU deltas at zero (`PSS + max(0, GPU)`). Summary medians 
 
 **Open-card limit decision:** The original budget target was `<= 10.0 MB` across both closed and open states. Closed memory meets `<= 10.0 MB` (`8.9 MB` in `player`; `9.39 MB` raw / `8.98 MB` control-adjusted median across 5 runs). Removing `EmptyMeltEffect` eliminated the last offscreen shader without hurting frame rate or visuals, leaving raw open-card PSS at `10.58 MB` median (`10.06 .. 11.04 MB`; `10.5 MB` in `player`, `9.00 MB` control-adjusted total). Because reducing raw open-card PSS further below `10.0 MB` would require trading away animation smoothness or visual quality, up to **`10.9 MB`** added open-card PSS is explicitly accepted while keeping smoothness intact.
 
+**0.1.6 update:** The smoother notch motion (spring cover flight, liquid retract path and merge, stage-coordinate geometry) costs about `0.5 MB` more with the card open. Measured with the same harness, alternating with the 0.1.5 extension: `membudget` open PSS `10.75 MB` mean (`8.87 .. 12.35 MB`, 6 runs) against `10.21 MB` (`9.11 .. 11.60 MB`); `player` open total `11.40 MB` mean (`10.3 .. 13.4 MB`, 4 runs) against `10.47 MB` (`10.4 .. 10.6 MB`). Single runs vary by about `±1 MB`. A branch in the new merge shader cost another `~0.5 MB` and was removed without any visible change. The owner accepted the rest, and the open-card limit is now **`11.5 MB`**.
+
 Approximately `~5.4 MB` of Shell PSS comes from Mesa's one-time GLSL compiler initialization; extension JS/GObject actors contribute `~3–5 MB`. Moving cover transitions onto direct-stage `ImageMeltEffect` eliminated a `+179.86 MB` GPU / `+23.38 MB` PSS spike observed earlier across 500 rapid offscreen cover FBO swaps.
 
 ### Full-feature `player` scene runs (`tools/qa/run.sh player`)
 
-Graphics memory fell in every run, and a fall is not counted as a saving (`max(0, gpuMb)` is added to PSS). Closed memory stays under `10.0 MB` (`8.9 MB`); open-card memory (`10.5 MB` PSS, `-1.8 MB` GPU) stays within the accepted `<= 10.9 MB` open limit:
+Graphics memory fell in every run, and a fall is not counted as a saving (`max(0, gpuMb)` is added to PSS). Closed memory stays under `10.0 MB` (`8.9 MB`); open-card memory (`10.5 MB` PSS, `-1.8 MB` GPU) stayed within the `<= 10.9 MB` open limit of that release (see the 0.1.6 update above for the current numbers):
 
 | Configuration | `mbEnabled` | Closed Total (`PSS + max(0, GPU)`) | Open Total (`PSS + max(0, GPU)`) | FPS (Closed / Open / Paused) | Control & Extension Restart Slopes |
 |---|---|---|---|---|---|
 | Current release tree | `0.0 MB` | **`8.9 MB`** (`8.9` PSS, `-0.9` GPU) | **`10.5 MB`** (`10.5` PSS, `-1.8` GPU) | `29.2` / `60` / `0` | Ctrl `-0.003`, Ext `[+0.046, -0.041]` |
 
-*Note on negative GPU deltas:* Mutter frees initial startup/overview buffers as frames advance; `drm-total-*` reflects net client buffer difference vs settled start, so subtracting it would hide the extension's own cost. `player.js` therefore counts any graphics drop as zero before checking the `<= 10.0 MB` closed and `<= 10.9 MB` accepted open limits.
+*Note on negative GPU deltas:* Mutter frees initial startup/overview buffers as frames advance; `drm-total-*` reflects net client buffer difference vs settled start, so subtracting it would hide the extension's own cost. `player.js` therefore counts any graphics drop as zero before checking the `<= 10.0 MB` closed and `<= 11.5 MB` accepted open limits.
 
 ## Restart leak & 1,000-cycle soak tests
 

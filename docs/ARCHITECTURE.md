@@ -83,7 +83,7 @@ These are release limits (measured results and methodology live in [docs/PERFORM
 | What | Limit |
 |---|---|
 | Helper memory (PSS) | `5 MB` |
-| Added to GNOME Shell, including graphics buffers | `10 MB` closed (`10.9 MB` accepted open PSS) |
+| Added to GNOME Shell, including graphics buffers | `10 MB` closed (`11.5 MB` accepted open PSS) |
 | Animation rate, card open / closed | `60 / 30 fps` |
 | Frame callbacks when still | `0` |
 | Text contrast, including during a shockwave | `4.5:1` |

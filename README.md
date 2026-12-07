@@ -109,8 +109,8 @@ Measured in an isolated headless GNOME Shell 46.0 (Mutter 46.2) session on Intel
 
 | Metric | Budget / Target | Latest Measured Result (`player` / `membudget` / `restarts` / `soak`) |
 |---|---|---|
-| Added Shell memory, PSS (card closed) | `<= 10.0 MB` with graphics | **8.9 MB** in `player` (`-0.9 MB` GPU); **`9.39 MB`** raw median (`8.89–10.64`) / **`8.98 MB`** control-adjusted across 5 runs |
-| Added Shell memory, PSS (card open) | `<= 10.0 MB` original target (`<= 10.9 MB` accepted open PSS) | **10.5 MB** in `player` (`-1.8 MB` GPU); **`10.58 MB`** raw median (`10.06–11.04`) / **`9.00 MB`** control-adjusted total across 5 runs; accepted rather than trading off smoothness or visuals |
+| Added Shell memory, PSS (card closed) | `<= 10.0 MB` with graphics | **9.7 MB** mean in `player` (`9.2–10.8`, 4 runs); **`10.5 MB`** mean in `membudget` (`8.8–11.3`, 6 runs) |
+| Added Shell memory, PSS (card open) | `<= 10.0 MB` original target (`<= 11.5 MB` accepted open PSS) | **11.4 MB** mean in `player` (`10.3–13.4`, 4 runs); **`10.75 MB`** mean in `membudget` (`8.9–12.4`, 6 runs); accepted rather than trading off smoothness or visuals |
 | Drawing rate (closed / open / paused) | `30` / `60` / `0 fps` | **29.2 fps** / **60 fps** / **0 fps** |
 | 200-cycle disable/enable net slope | `<= 0.01 MB/cycle` | **`+0.00931 MB/cycle` PSS** (`+0.0013` vs control), **`-0.00019 MB/cycle` GPU**, `0` leaked objects |
 | 1,000-track / 1,000-open Shell soak | Stable after warm-up | **`+3.81 MB`** / **`+3.34 MB`**, `0` delta FDs, `0` leaked objects |
