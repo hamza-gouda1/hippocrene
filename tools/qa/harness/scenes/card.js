@@ -7,6 +7,7 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Pango from 'gi://Pango';
 import St from 'gi://St';
 
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
@@ -450,6 +451,14 @@ export default async function ({wait, shot}) {
     result.arabicDirection = [card._title.text_direction, card._subtitle.text_direction];
     expect(card._title.text_direction === Clutter.TextDirection.RTL, 'arabic title is RTL');
     expect(card._subtitle.text_direction === Clutter.TextDirection.RTL, 'arabic subtitle is RTL');
+    card._accent = null;
+    card._applyAccent();
+    await wait(60);
+    expect(card._title.clutter_text.line_alignment === Pango.Alignment.RIGHT &&
+        card._title.has_style_class_name('hippocrene-text-rtl') &&
+        card._subtitle.clutter_text.line_alignment === Pango.Alignment.RIGHT &&
+        card._subtitle.has_style_class_name('hippocrene-text-rtl'),
+    'arabic title and subtitle stay right-aligned after accent style update');
     await crop('arabic');
 
     // Calm mode softens text slide blur; rapid skips never stack blur effects;
@@ -458,6 +467,9 @@ export default async function ({wait, shot}) {
     music.track = {...music.track, trackId: '/m/calm', title: 'Calm Slide Check'};
     music.emit('changed');
     await wait(200);
+    expect(!card._title.has_style_class_name('hippocrene-text-rtl') &&
+        card._title.clutter_text.line_alignment === Pango.Alignment.LEFT,
+    'returning to an English title clears RTL alignment class');
     const calmMidBlur = card._title.get_effect('hippocrene-text-blur')?.radius ?? 99;
     expect(calmMidBlur > 0 && calmMidBlur < fullMidBlur,
         `calm softens text slide blur (${calmMidBlur} < ${fullMidBlur})`);

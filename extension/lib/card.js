@@ -266,8 +266,18 @@ function _text(label, text, direction = false) {
         const d = _direction(text);
         if (label.text_direction !== d)
             label.text_direction = d;
+        const rtl = d === Clutter.TextDirection.RTL;
+        // St.Label reapplies CSS text-align on style-changed (such as
+        // _applyAccent updating the card root style), so keep the RTL
+        // class in sync with line_alignment.
+        if (typeof label.has_style_class_name === 'function') {
+            if (rtl && !label.has_style_class_name('hippocrene-text-rtl'))
+                label.add_style_class_name('hippocrene-text-rtl');
+            else if (!rtl && label.has_style_class_name('hippocrene-text-rtl'))
+                label.remove_style_class_name('hippocrene-text-rtl');
+        }
         // The direction alone does not move the text to the right edge.
-        const align = d === Clutter.TextDirection.RTL
+        const align = rtl
             ? Pango.Alignment.RIGHT : Pango.Alignment.LEFT;
         if (label.clutter_text.line_alignment !== align)
             label.clutter_text.line_alignment = align;
