@@ -10,9 +10,13 @@ In Greek myth, Hippocrene is the spring on Mount Helicon that burst open when Pe
 
 ## Screenshots
 
-| Full Wayland top bar & desktop | Live synced lyrics drawer | Optional Spotify queue |
-|---|---|---|
-| ![Hippocrene in live GNOME Shell 46 Wayland top bar](docs/images/player-desktop.png) | ![Live time-synced lyrics drawer with real album artwork](docs/images/player-lyrics.png) | ![Optional Spotify Like and Up next queue drawer](docs/images/spotify-queue.png) |
+| Full Wayland top bar & desktop | Live synced lyrics drawer |
+|---|---|
+| ![Hippocrene in live GNOME Shell 46 Wayland top bar](docs/images/player-desktop.png) | ![Live time-synced lyrics drawer with real album artwork](docs/images/player-lyrics.png) |
+
+| Arabic RTL track & synced lyrics | Optional Spotify queue |
+|---|---|
+| ![Arabic RTL track title and live synced Arabic lyrics](docs/images/player-arabic.png) | ![Optional Spotify Like and Up next queue drawer](docs/images/spotify-queue.png) |
 
 ## Features
 
