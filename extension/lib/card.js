@@ -2616,7 +2616,7 @@ export class Card extends Emitter {
             this._lyricsAdj?.remove_transition?.('value');
             return Clutter.EVENT_PROPAGATE;
         }, this);
-        this._lyricsAdj = this._lyricsScroll.vscroll.adjustment;
+        this._lyricsAdj = this._lyricsScroll.vadjustment;
         this._lyricsAdj.connectObject('changed', () => this._lyricsApplyPending(), this);
         this._lyricsDrawer = new FlatWidget({
             layout_manager: new Clutter.BinLayout(),

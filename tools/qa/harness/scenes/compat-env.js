@@ -115,6 +115,7 @@ export default async function ({wait, shot}) {
     const players = [];
     let dir = null;
     let other = null;
+    let jpId = 0;
     try {
         if (wantFrac)
             result.fractional = await probeFractionalScale(1.25, wait);
@@ -224,8 +225,26 @@ export default async function ({wait, shot}) {
         expect(Math.abs(liq._body.pos[3] - closedCardH) <= 4,
             `liquid body shrinks back on drawer close (${liq._body.pos[3]} vs ${closedCardH})`);
 
-        // 3. Calendar + neighbour alongside notch
+        // 3. Calendar + neighbour alongside notch (including a late child-added
+        // handler that re-inserts dateMenu at index 0, like Just Perfection)
         const clock = Main.panel.statusArea.dateMenu;
+        const centerBox = Main.panel._centerBox;
+        const hookLateDateMenuFirst = () => {
+            if (jpId)
+                centerBox.disconnect(jpId);
+            jpId = centerBox.connect('child-added', () => {
+                const dmActor = clock.container;
+                if (dmActor.get_parent() !== centerBox || centerBox.get_first_child() === dmActor)
+                    return;
+                centerBox.disconnect(jpId);
+                jpId = 0;
+                centerBox.remove_child(dmActor);
+                centerBox.insert_child_at_index(dmActor, 0);
+                hookLateDateMenuFirst();
+            });
+        };
+        hookLateDateMenuFirst();
+
         clock.menu.open();
         await wait(600);
         expect(clock.menu.isOpen && !button.menu.isOpen, 'calendar opens and closes card');
@@ -236,7 +255,9 @@ export default async function ({wait, shot}) {
         other.add_child(new St.Label({text: 'Other', y_align: Clutter.ActorAlign.CENTER}));
         Main.panel.addToStatusArea('hpqa-compat-neighbour', other, 0, 'center');
         await wait(600);
-        expect(Math.abs(notch()._liquid._notch.width - Main.panel._centerBox.width) < 1,
+        expect(centerBox.get_first_child() === notch()._holder,
+            'liquid holder stays at index 0 behind dateMenu and neighbour');
+        expect(Math.abs(notch()._liquid._notch.width - centerBox.width) < 1,
             'notch includes neighbouring indicator');
         other.destroy();
         other = null;
@@ -277,9 +298,13 @@ export default async function ({wait, shot}) {
         await wait(2500);
         expect(extension()?.state === ENABLED && Main.panel.statusArea.hippocrene?.visible === true,
             'unlock-style re-enable restores active notch and player');
+        expect(centerBox.get_first_child() === notch()?._holder,
+            'liquid holder remains at index 0 after re-enable with late dateMenu re-insertion');
 
         return result;
     } finally {
+        if (jpId)
+            Main.panel._centerBox.disconnect(jpId);
         Main.panel.visible = true;
         Main.overview.hide();
         other?.destroy();

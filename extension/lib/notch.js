@@ -368,6 +368,16 @@ export class Notch {
         });
     }
 
+    _keepHolderBehind() {
+        if (!this._anchor || !this._holder || this._holder.get_parent() !== this._anchor)
+            return false;
+        if (this._anchor.get_first_child() === this._holder)
+            return false;
+        this._anchor.set_child_at_index(this._holder, 0);
+        this._holderPos = null;
+        return true;
+    }
+
     _buildButton() {
         this._button = new NotchButton();
         const row = new St.BoxLayout({
@@ -479,11 +489,12 @@ export class Notch {
             'style-changed', () => {
                 this._queueSync();
             },
-            // Other extensions insert at index 0, and the liquid must stay
-            // behind their indicators too.
+            // Other extensions insert at index 0 (or re-insert dateMenu via a later
+            // child-added handler, such as Just Perfection), so move the holder back
+            // now and also queue a pre-redraw check before the frame paints.
             'child-added', () => {
-                if (this._anchor.get_first_child() !== this._holder)
-                    this._anchor.set_child_at_index(this._holder, 0);
+                this._keepHolderBehind();
+                this._queueSync();
             }, this);
         this._holder.connectObject('notify::allocation', () => {
             if (this._holder?.mapped && this._holder.has_allocation()) {
@@ -541,6 +552,8 @@ export class Notch {
         }
         this._button.visible = shown;
         this._holder.visible = shown;
+        if (shown)
+            this._keepHolderBehind();
         if (shown)
             this._anchor.add_style_class_name('hippocrene-joined');
         else
@@ -897,6 +910,8 @@ export class Notch {
             this._retryPendingOpenFlight();
             return;
         }
+        if (this._keepHolderBehind())
+            this._queueSync();
         let holderPos = null;
         if (this._holder.has_allocation()) {
             const [hx, hy] = this._holder.get_transformed_position();
