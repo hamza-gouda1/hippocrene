@@ -67,16 +67,42 @@ In headless Mutter 46, virtual monitors have no physical VSync pacing — even w
 | Default (`1920x1200`) | `0%` (`0 Hz`) | `19.6%` (`825.8 Hz`) | `6.6%` (`0 Hz`) | `50.8%` (`19,345.8 Hz`) |
 | Refresh hint (`1920x1200@60`) | `0%` (`0 Hz`) | `21.4%` (`816.6 Hz`) | `5.2%` (`0 Hz`) | `46.2%` (`14,614.2 Hz`) |
 
-Closed CPU is realistic (`3.4% – 5.4%` at `29.6 fps`) because the closed driver uses a 33 ms GLib timer. Open-card CPU in headless mode (`45% – 61%`) is an artefact of unthrottled headless timeline scheduling and is **not** representative of a 60 Hz / 120 Hz physical display; real-display CPU profiling remains a manual release check.
+Closed CPU is realistic (`3.4% – 5.4%` at `29.6 fps`) because the closed driver uses a 33 ms GLib timer. Open-card CPU in headless mode (`45% – 61%`) is an artefact of unthrottled headless timeline scheduling and is **not** representative of a physical VSync display.
+
+## Real-display Wayland measurements (Intel i915, `165 Hz` & `60 Hz`)
+
+Measured directly in a live GNOME Shell 46.0 Wayland session (Ubuntu 24.04, Intel Raptor Lake-S UHD `i915`, `1920x1200`, Bordeaux 56 px CSS + `bordeaux-aura` + `just-perfection-desktop` + `blur-my-shell` + `espial` + `ubuntu-dock`) via `/proc/<pid>/fdinfo` `drm-engine-render`, `/proc/<pid>/stat`, and `/proc/<pid>/smaps_rollup`:
+
+| Live Scenario | Window | Shell CPU | `i915` render (`ms/s` / `%`) | Voluntary ctxt/s | Shell PSS / GPU mem | Notes |
+|---|---|---|---|---|---|---|
+| Extension disabled (`165 Hz`, paused) | `10.01 s` | `12.49%` | `55.03` (`5.50%`) | `477.9` | `360.70 MB` / `411.23 MB` | Baseline live desktop |
+| Paused, closed notch (`165 Hz`) | `10.01 s` | **`1.30%`** | **`1.87` (`0.19%`)** | **`4.7`** | `369.82 MB` / `338.25 MB` | `0 fps` idle; `helper_pid = null` |
+| Playing, closed, levels off (`165 Hz`) | `10.01 s` | `14.68%` | `127.90` (`12.79%`) | `314.8` | `361.00 MB` / `390.65 MB` | `helper_pid = null` |
+| Playing, closed, levels on (`165 Hz`) | `15.01 s` | `16.32%` | `138.38` (`13.84%`) | `463.4` | — | `hippocrene-levels` running (`0.20%` CPU, `3.12 MB` PSS) |
+| Playing, closed, levels on (`165 Hz`, sustained) | `30.01 s` | `26.73%` | `108.81` (`10.88%`) | `414.6` | — | `hippocrene-levels` running (`0.33%` CPU, `3.16 MB` PSS) |
+| Playing, fullscreen GTK4 window (`165 Hz`) | `10.01 s` | **`3.50%`** | **`0.15` (`0.02%`)** | **`49.5`** | — | `0 fps` fullscreen pause; `helper_pid = null` |
+| Paused, closed notch (`60 Hz`) | `10.01 s` | `5.59%` | `21.50` (`2.15%`) | `165.4` | — | `helper_pid = null` |
+| Playing, closed, levels on (`60 Hz`) | `10.01 s` | `10.39%` | `72.89` (`7.29%`) | `305.2` | — | `hippocrene-levels` (`0.20%` CPU, `3.11 MB` PSS) |
+
+- **Live disable/enable leak check (10 cycles):** `331.53 MB` PSS / `170` FDs before -> `331.11 MB` PSS / `166` FDs after (`-0.42 MB`, `-4` FDs), `0` Hippocrene journal warnings, single `hippocrene-levels` helper instance.
+- **Fractional scaling (`1.25x` toggle at `165.004 Hz`):** `0` Hippocrene, JS, or Cogl errors in `journalctl`.
+- **Gap noted honestly:** An isolated live open-card steady-state `60 fps` telemetry window was not sampled separately in this session.
 
 ## Liquid contrast & edge sharpness
 
-- **Text contrast (`tools/qa/run.sh liquid` + `tools/qa/contrast.py`):** **4.77:1 – 5.64:1** across open card, open notch, active shockwave, and pale cover scenes (budget `>= 4.5:1`).
+- **Text contrast — headless shader scenes (`tools/qa/run.sh liquid` + `tools/qa/contrast.py`):** **4.77:1 – 5.64:1** across open card, open notch, active shockwave, and pale cover scenes (budget `>= 4.5:1`).
+- **Text contrast — live Bordeaux screenshots (`1920x1200` pixels vs `#dfe2e8`):**
+  - *Out of Hell* (fiery orange sunset artwork): card text patches `9.42:1 – 10.34:1` worst (`10.59:1 – 11.78:1` median); notch left pad `5.79:1` worst (`8.43:1` median).
+  - *Can't Take My Eyes off You* (pale cream cover + lyrics drawer): card text patches `9.88:1 – 11.27:1` worst (`10.90:1 – 12.20:1` median); notch left pad `6.17:1` worst (`9.08:1` median).
+  - *I Think They Call This Love* (bright B&W cover): `card_top_right` `10.94:1` worst (`11.97:1` median), `card_below_heart` `10.46:1` worst (`12.55:1` median), notch left pad `5.95:1` worst (`8.15:1` median).
 - **Cover opacity (`tools/qa/run.sh cover` + `tools/qa/opaque.py`):** 282 sampled colours, largest green-blue difference `0` (no transparent cover bleed across melts).
 - **Edge anti-aliasing (`tools/qa/run.sh edges` + `tools/qa/edges.py`):** 24 captures (`12` timed + `12` idle), **0 jagged images**, median gradient score `1.32`, lowest `1.28`.
 
 ## Sound helper (`hippocrene-levels`)
 
-- **Short silence run:** **3.3 MB PSS**, reported application name `Hippocrene`, ID `io.github.hamza_gouda1.Hippocrene.Levels`, `stream.capture.sink=true`, zero lingering process after close (`3.3 MB <= 5.0 MB` budget).
+- **Sustained real music (`pw-top`, `@DEFAULT_MONITOR@`, `24 kHz S16LE`, `QUANT=800`):**
+  - **Memory:** `3.11–3.16 MB` PSS (`7.80–7.95 MB` RSS), comfortably within the `5.0 MB` PSS budget.
+  - **CPU & PipeWire timing:** `0.20%–0.33%` CPU (`30.6–30.7` vol ctxt/s), `WAIT=64.2–82.3 us`, `BUSY=24.6–74.3 us`, `W/Q=0.00`, `B/Q=0.00`, `ERR=0`, `stream.capture.sink="true"`.
+  - **Sink switching:** Switching PipeWire default sink to a virtual null sink (`Audit_Virtual_Output`) and back reconnected cleanly with `0` device names logged to `journalctl`.
+- **Short silence run:** **3.3 MB PSS**, reported application name `Hippocrene`, ID `io.github.hamza_gouda1.Hippocrene.Levels`, zero lingering process after close (`helper_pid = null`).
 - **Synthetic signal response (`cargo test --manifest-path helper/Cargo.toml`):** Pink noise (`-26`, `-14`, `-6 dBFS`) scales monotonically without premature clipping, 70 Hz kick bursts boost the bass band, and swept low/mid/high tones separate cleanly.
-- **Not yet measured:** Helper CPU/memory under sustained real music inside a live desktop session, and perceptual tuning of band gains (`[+4, +10, +16] dB`).

@@ -4,15 +4,15 @@
 
 In Greek myth, Hippocrene is the spring on Mount Helicon that burst open when Pegasus struck the rock — sacred to the Muses, who gave music its name, and recalled in Keats's *"the true, the blushful Hippocrene"*, quietly linking liquid, music, and Bordeaux.
 
-![Hippocrene open card and joined top-bar notch in isolated GNOME Shell 46](docs/images/player-open.png)
+![Hippocrene open card and joined top-bar notch on GNOME Shell 46 Wayland](docs/images/player-open.png)
 
-> All screenshots below were captured in an isolated headless GNOME Shell 46 session; the optional Spotify queue view uses a local mock API server.
+> Captured directly on a live GNOME Shell 46.0 Wayland desktop (`1920x1200`) with the Bordeaux theme and real Spotify playback, artwork, lyrics, and Up next queue.
 
 ## Screenshots
 
-| Pour animation & liquid join | Arabic RTL track | Optional Spotify queue |
+| Full Wayland top bar & desktop | Live synced lyrics drawer | Optional Spotify queue |
 |---|---|---|
-| ![Liquid pouring out of the notch](docs/images/player-pour.png) | ![Arabic track title and RTL layout](docs/images/player-arabic.png) | ![Optional Spotify Like and Up next queue drawer](docs/images/spotify-queue.png) |
+| ![Hippocrene in live GNOME Shell 46 Wayland top bar](docs/images/player-desktop.png) | ![Live time-synced lyrics drawer with real album artwork](docs/images/player-lyrics.png) | ![Optional Spotify Like and Up next queue drawer](docs/images/spotify-queue.png) |
 
 ## Features
 
@@ -28,9 +28,9 @@ In Greek myth, Hippocrene is the spring on Mount Helicon that burst open when Pe
 
 | Target | Status | Notes |
 |---|---|---|
-| GNOME Shell **46** (Wayland) | Verified in isolated headless GNOME Shell 46.0 (Mutter 46.2) | Covers Bordeaux 56 px CSS, `bordeaux-aura`, `blur-my-shell`, `espial` / `aiquota` on the left panel, 2x HiDPI, 1.25x fractional scaling, RTL, two monitors, Overview, fullscreen, and lock-style disable/enable recovery. |
+| GNOME Shell **46** (Wayland) | **Verified** on live GNOME Shell 46.0 Wayland (Intel `i915`, `1920x1200` @ `165 Hz` & `60 Hz`) and headless Mutter 46.2 | Live session tested Bordeaux 56 px CSS, `bordeaux-aura`, `just-perfection-desktop`, `blur-my-shell`, `espial`, live Spotify/mpv/non-MPRIS audio & sink switching, live `lrclib.net` lyrics, live Spotify PKCE + Like + Up next queue, 10x disable/enable, and `1.25x` fractional scaling. Headless QA additionally covers RTL notch geometry, two monitors, Overview, and 200-cycle / 1,000-track soaks. |
 | GNOME Shell **47+** | **Untested** (`metadata.json` targets `["46"]` only) | Not declared compatible until verified on newer GNOME Shell releases. |
-| Real hardware display, real music, live Spotify account | **Not yet tested** | Verified via automated suites, isolated Broadway Preferences smoke tests, and isolated headless Mutter scenes with synthetic players and a local mock Spotify server. |
+| Remaining live hardware / account edges | **Pending owner verification** | Isolated live open-card steady-state `60 fps` telemetry, lock/unlock (`Super+L`) live telemetry, external monitor hotplug, Orca screen-reader walk-through, and live Spotify logout/re-login round-trip have not been sampled separately on physical hardware. |
 
 ## Requirements
 
@@ -105,24 +105,26 @@ Spotify UI elements (`Like` heart and `"Up next"` queue) appear **only** while y
 
 ## Measured performance
 
-Measured in an isolated headless GNOME Shell 46.0 (Mutter 46.2) session on Intel Raptor Lake-S Mesa graphics (`1920x1200`), collecting garbage before reading `/proc/self/smaps_rollup` PSS + kernel `drm-total-*` graphics buffers prior to screenshots. Full method and control comparisons are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+Memory budgets, 200-cycle disable/enable slope, and 1,000-track soaks were measured in an isolated headless GNOME Shell 46.0 (Mutter 46.2) session on Intel Raptor Lake-S Mesa graphics (`1920x1200`), collecting garbage before reading `/proc/self/smaps_rollup` PSS + kernel `drm-total-*` graphics buffers. Live desktop VSync CPU/GPU, sound-helper, and pixel-contrast figures were measured on the same Intel `i915` hardware in a live Wayland desktop session (`1920x1200` @ `165 Hz` and `60 Hz`). Full tables are in [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
-| Metric | Budget / Target | Latest Measured Result (`player` / `membudget` / `restarts` / `soak`) |
+| Metric | Budget / Target | Latest Measured Result |
 |---|---|---|
-| Added Shell memory, PSS (card closed) | `<= 10.0 MB` with graphics | **9.7 MB** mean in `player` (`9.2–10.8`, 4 runs); **`10.5 MB`** mean in `membudget` (`8.8–11.3`, 6 runs) |
-| Added Shell memory, PSS (card open) | `<= 10.0 MB` original target (`<= 11.5 MB` accepted open PSS) | **11.4 MB** mean in `player` (`10.3–13.4`, 4 runs); **`10.75 MB`** mean in `membudget` (`8.9–12.4`, 6 runs); accepted rather than trading off smoothness or visuals |
-| Drawing rate (closed / open / paused) | `30` / `60` / `0 fps` | **29.2 fps** / **60 fps** / **0 fps** |
-| 200-cycle disable/enable net slope | `<= 0.01 MB/cycle` | **`+0.00931 MB/cycle` PSS** (`+0.0013` vs control), **`-0.00019 MB/cycle` GPU**, `0` leaked objects |
-| 1,000-track / 1,000-open Shell soak | Stable after warm-up | **`+3.81 MB`** / **`+3.34 MB`**, `0` delta FDs, `0` leaked objects |
-| Contrast behind all text (shader cap) | `>= 4.5:1` | **4.77:1 – 5.64:1** (including pale covers & shockwaves) |
-| Sound helper (`hippocrene-levels`, silence test) | `<= 5.0 MB` PSS | **3.3 MB** PSS (short silence run; real-music CPU pending real display) |
+| Added Shell memory, PSS (headless, card closed) | `<= 10.0 MB` with graphics | **9.7 MB** mean in `player` (`9.2–10.8`, 4 runs); **`10.5 MB`** mean in `membudget` (`8.8–11.3`, 6 runs) |
+| Added Shell memory, PSS (headless, card open) | `<= 10.0 MB` original target (`<= 11.5 MB` accepted open PSS) | **11.4 MB** mean in `player` (`10.3–13.4`, 4 runs); **`10.75 MB`** mean in `membudget` (`8.9–12.4`, 6 runs); accepted rather than trading off smoothness or visuals |
+| Real Wayland Shell CPU / GPU render (live `165 Hz`, paused closed) | `0 fps` idle settle | **1.30% CPU**, **1.87 ms/s** (`0.19%`) `i915` render, `4.7` vol ctxt/s (`5.59%` CPU / `2.15%` render at `60 Hz`), helper stopped |
+| Real Wayland Shell CPU / GPU render (live `165 Hz`, fullscreen playing) | `0 fps` pause on fullscreen | **3.50% CPU**, **0.15 ms/s** (`0.02%`) `i915` render, helper stopped |
+| Real Wayland Shell CPU / GPU render (live `60 Hz` / `165 Hz`, closed playing) | Smooth pacing | `60 Hz` with levels: **10.39% CPU** (`7.29%` render); `165 Hz` no-levels: **14.68% CPU** (`12.79%` render); `165 Hz` with levels: **16.32% CPU** over `15 s` (`26.73%` over `30 s`) |
+| 200-cycle disable/enable net slope (headless) / 10x live cycle delta | `<= 0.01 MB/cycle` | **`+0.00931 MB/cycle` PSS** (`+0.0013` vs control), **`-0.00019 MB/cycle` GPU**, `0` leaked objects (headless); `-0.42 MB` PSS / `-4` FDs (10 live cycles) |
+| 1,000-track / 1,000-open Shell soak (headless) | Stable after warm-up | **`+3.81 MB`** / **`+3.34 MB`**, `0` delta FDs, `0` leaked objects |
+| Text contrast against live album covers & headless shader cap | `>= 4.5:1` | **9.42:1 – 11.27:1** worst card patches (**5.79:1 – 6.17:1** worst notch pad) on live Bordeaux covers; **4.77:1 – 5.64:1** in headless scenes |
+| Sound helper (`hippocrene-levels`, live music @ `24 kHz S16LE`) | `<= 5.0 MB` PSS | **3.11–3.16 MB** PSS (`7.80–7.95 MB` RSS), **0.20%–0.33%** CPU, `0` PipeWire errors (`W/Q=0.00`, `B/Q=0.00`) |
 
-*Note:* Headless Mutter unthrottles timeline callbacks (`~800+ Hz` even on a minimal control animation), inflating headless open-card CPU. Valid open-card CPU figures require testing on a real display.
+*Note:* Headless Mutter unthrottles timeline callbacks (`~800+ Hz`), making headless open-card CPU unrealistic (`46–51%`); live Wayland measurements above verify true `0 fps` idle/fullscreen settling and closed-notch playback pacing, while an isolated live open-card steady-state `60 fps` capture was not run separately.
 
 ## Limitations
 
 - Targets **GNOME Shell 46** only; GNOME Shell 47+ is untested.
-- Headless QA tests cover synthetic players, mock D-Bus services, and a local mock Spotify HTTP server; real display VSync, real player quirks (Spotify desktop, Brave, mpv), real music level tuning, and live Spotify OAuth require testing in a real desktop session.
+- Headless QA covers RTL notch rendering, multi-monitor geometry, and 200-cycle/1,000-track soaks, while live hardware telemetry did not separately profile open-card steady-state CPU, lock/unlock (`Super+L`) state transitions, external monitor hotplug, Orca speech output, or a live Spotify logout/re-login round-trip.
 - Spotify Development Mode is limited by Spotify's platform rules (owner Spotify Premium requirement and shared per-app quota).
 - Per-app audio levels for non-MPRIS apps are not exposed individually by Gvc, so non-MPRIS apps show stream volume/mute and global speaker levels (when *React to sound* is on) rather than per-app bars.
 
