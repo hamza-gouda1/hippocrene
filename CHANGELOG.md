@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-08
+
+### Fixed
+- Keep the liquid notch background actor at index `0` inside `Main.panel._centerBox` (`extension/lib/notch.js`) so sibling extensions that re-insert `dateMenu.container` via `child-added` (such as `just-perfection-desktop`) never hide the clock or notch controls behind the liquid canvas.
+- Replace deprecated `St.ScrollView.vscroll.adjustment` with `St.ScrollView.vadjustment` in the lyrics scroll container (`extension/lib/card.js`), removing GNOME Shell 46 journal warnings.
+- Keep the `.hippocrene-text-rtl` class synchronized inside `_text()` (`extension/lib/card.js`) so Arabic/RTL card titles and subtitles do not jump back to left alignment when `_applyAccent()` or theme updates trigger `style-changed`.
+
+### Docs & QA
+- Added late `child-added` index-0 `dateMenu` regression coverage to `tools/qa/harness/scenes/compat-env.js` and an accent-restyle RTL regression check to `tools/qa/harness/scenes/card.js`.
+- Replaced headless showcase captures under `docs/images/` with live GNOME Shell 46.0 Wayland Bordeaux captures playing real Spotify tracks, synced English & Arabic RTL lyrics (`docs/images/player-arabic.png`), and Up next queue.
+- Documented real Intel `i915` Wayland hardware benchmarks (`165 Hz` & `60 Hz`), live sound-helper metrics, live Bordeaux cover contrast checks, and remaining owner items in `README.md`, `docs/PERFORMANCE.md`, and `docs/RELEASE_CHECKS.md`.
+
 ## [0.1.6] - 2026-12-07
 
 ### Changed
