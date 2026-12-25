@@ -299,6 +299,20 @@ function realLevels(path, extra = {}) {
     l.destroy();
 }
 
+{   // a burst faster than 60 fps is read at a bounded pace (~10 ms per 4 KiB)
+    const path = script('burst', "dd if=/dev/zero bs=4096 count=12 2>/dev/null | tr '\\0' '#'");
+    const l = realLevels(path, {
+        setTimer: () => 1,
+        clearTimer: () => {},
+    });
+    const t0 = GLib.get_monotonic_time() / 1000;
+    l.start();
+    check(await until(() => !l.running, 3000), 'real: burst helper reaches EOF');
+    const elapsed = GLib.get_monotonic_time() / 1000 - t0;
+    check(elapsed >= 80, `real: burst reads are paced (${Math.round(elapsed)} ms)`);
+    l.destroy();
+}
+
 {   // stop then start right away with real processes
     const path = script('quick', `printf '\\000\\377\\000'\nexec sleep 1000`);
     const l = realLevels(path);
@@ -369,6 +383,21 @@ function realLevels(path, extra = {}) {
     }
     const settled = await until(() => openFds() <= before + 2);
     check(settled, `real: 25 restarts leave no open pipes (${before} -> ${openFds()})`);
+
+    const flood = realLevels(script('flood-fds', "exec yes '#'"));
+    const beforeFlood = openFds();
+    let floodFrames = 0;
+    for (let i = 0; i < 25; i++) {
+        flood.start();
+        if (await until(() => flood.values[0] > 0))
+            floodFrames++;
+        flood.stop();
+    }
+    check(floodFrames === 25, `real: flooding helper produced frames on all 25 cycles (${floodFrames}/25)`);
+    const floodSettled = await until(() => openFds() <= beforeFlood + 2 && childCount() === 0, 5000);
+    check(floodSettled && openFds() <= beforeFlood + 2 && childCount() === 0,
+        `real: 25 flooding restarts leave no open pipes or children (${beforeFlood} -> ${openFds()}, children=${childCount()})`);
+    flood.destroy();
 
     // 1,000-cycle soak: finish any incremental SpiderMonkey sweep synchronously before yielding.
     for (let batch = 0; batch < 20; batch++) {
