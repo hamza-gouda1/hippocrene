@@ -29,13 +29,27 @@ function defaultSpawn(path, args) {
     const stream = proc.get_stdout_pipe();
     let lastStart = null;
     let delay = null;
+    let reading = false;
+    let killed = false;
 
     const read = (cancellable, resolve, reject) => {
+        if (killed || cancellable?.is_cancelled()) {
+            closeQuietly(stream);
+            reject(new Error('stopped'));
+            return;
+        }
         lastStart = GLib.get_monotonic_time() / 1000;
+        reading = true;
         try {
             stream.read_bytes_async(READ_SIZE, GLib.PRIORITY_DEFAULT, cancellable, (s, res) => {
+                reading = false;
                 try {
                     const bytes = s.read_bytes_finish(res);
+                    if (killed || cancellable?.is_cancelled()) {
+                        closeQuietly(s);
+                        reject(new Error('stopped'));
+                        return;
+                    }
                     if (bytes.get_size() > 0) {
                         resolve(bytes.get_data());
                         return;
@@ -50,6 +64,7 @@ function defaultSpawn(path, args) {
                 }
             });
         } catch (e) {
+            reading = false;
             closeQuietly(stream);
             reject(e);
         }
@@ -58,13 +73,19 @@ function defaultSpawn(path, args) {
     return {
         readAsync(cancellable) {
             return new Promise((resolve, reject) => {
+                if (killed || cancellable?.is_cancelled()) {
+                    closeQuietly(stream);
+                    reject(new Error('stopped'));
+                    return;
+                }
                 const wait = lastStart === null ? 0
                     : lastStart + MIN_READ_GAP_MS - GLib.get_monotonic_time() / 1000;
                 if (wait <= 0) {
                     read(cancellable, resolve, reject);
                     return;
                 }
-                const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, Math.ceil(wait), () => {
+                const delayMs = Math.min(MIN_READ_GAP_MS, Math.max(1, Math.ceil(wait)));
+                const id = GLib.timeout_add(GLib.PRIORITY_DEFAULT, delayMs, () => {
                     delay = null;
                     read(cancellable, resolve, reject);
                     return GLib.SOURCE_REMOVE;
@@ -74,6 +95,7 @@ function defaultSpawn(path, args) {
         },
         // SIGKILL, because a helper blocked on audio would ignore a polite wait.
         kill() {
+            killed = true;
             if (delay) {
                 const {id, reject} = delay;
                 delay = null;
@@ -81,6 +103,8 @@ function defaultSpawn(path, args) {
                 // No read is pending, so the pipe can close now.
                 closeQuietly(stream);
                 reject(new Error('stopped'));
+            } else if (!reading) {
+                closeQuietly(stream);
             }
             proc.force_exit();
         },
