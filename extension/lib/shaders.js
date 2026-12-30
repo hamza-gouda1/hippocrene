@@ -14,6 +14,9 @@ import {WAVE_COUNT} from './motionLogic.js';
  */
 export const TEXT_LUMINANCE_CAP = 0.118;
 
+/** Dimmest relative luminance allowed behind dark text in Morning/light mode. */
+export const TEXT_LUMINANCE_FLOOR = 0.76;
+
 /** Distance from the liquid's edge, in pixels, where the limit is fully on. */
 export const TEXT_INSET = 7;
 
@@ -36,7 +39,7 @@ const WAVE_UNIFORMS = Array.from({length: WAVE_COUNT}, (_, i) =>
 const APPLY_WAVES = Array.from({length: WAVE_COUNT}, (_, i) =>
     `ring += apply_wave(vec4(u_w${i}x, u_w${i}y, u_w${i}z, u_w${i}w), p, push);`).join('\n');
 
-export const DECLARATIONS = `
+const COMMON_DECLARATIONS = `
 uniform float u_size_x, u_size_y;
 uniform float u_reach;
 uniform float u_time;
@@ -128,10 +131,23 @@ vec3 fit(vec3 colour) {
     vec3 positive = max(colour, 0.0);
     return positive / max(1.0, max(positive.r, max(positive.g, positive.b)));
 }
+`;
 
+export const DECLARATIONS = `${COMMON_DECLARATIONS}
 vec3 limit_luminance(vec3 safe, float cap) {
     float luminance = dot(pow(safe, vec3(2.2)), vec3(0.2126, 0.7152, 0.0722));
     return luminance > cap ? safe * pow(cap / luminance, 1.0 / 2.2) : safe;
+}
+`;
+
+export const LIGHT_DECLARATIONS = `${COMMON_DECLARATIONS}
+vec3 limit_luminance_min(vec3 safe, float floor_lum) {
+    vec3 lin = pow(max(safe, vec3(0.0)), vec3(2.2));
+    float luminance = dot(lin, vec3(0.2126, 0.7152, 0.0722));
+    if (luminance >= floor_lum)
+        return safe;
+    float t = clamp((floor_lum - luminance) / max(1.0 - luminance, 1e-4), 0.0, 1.0);
+    return pow(clamp(mix(lin, vec3(1.0), t), 0.0, 1.0), vec3(1.0 / 2.2));
 }
 `;
 
@@ -184,11 +200,60 @@ if (d > u_reach) {
 }
 `;
 
+export const LIGHT_FRAGMENT = `
+vec2 u_size = vec2(u_size_x, u_size_y);
+vec2 p = cogl_tex_coord_in[0].xy * u_size;
+vec3 u_deep = vec3(u_deep_r, u_deep_g, u_deep_b);
+vec3 u_accent = vec3(u_accent_r, u_accent_g, u_accent_b);
+vec2 push = vec2(0.0);
+float ring = 0.0;
+${APPLY_WAVES}
+
+float gap_mask = mix(0.25, 1.0, smoothstep(u_body_y - 6.0, u_body_y + 4.0, p.y));
+float d = liquid(p) - ring * 8.0 * gap_mask;
+if (d > u_reach) {
+    cogl_color_out = vec4(0.0);
+} else {
+    vec2 e = vec2(1.5, 0.0);
+    vec2 normal = normalize(vec2(liquid(p + e.xy) - liquid(p - e.xy),
+                                 liquid(p + e.yx) - liquid(p - e.yx)) + 1e-4);
+    float depth = min(d, 0.0);
+    float edge = exp(depth / 8.0);
+    vec3 body = flow(p - push - normal * edge * 46.0) * (0.62 + 0.38 * u_gain);
+    float key = pow(max(dot(normal, vec2(-0.552, -0.833)), 0.0), 2.0);
+    float fill = pow(max(dot(normal, vec2(0.6, 0.8)), 0.0), 3.0);
+    vec3 base_light = vec3(0.952, 0.932, 0.905);
+    vec3 tint = mix(u_deep, u_accent, 0.35);
+    float tint_mix = (0.13 + 0.15 * exp(depth / 22.0)) * (0.72 + 0.28 * u_gain);
+    vec3 colour = mix(base_light, tint, tint_mix) + body * 0.08;
+    colour = mix(colour, mix(vec3(0.56, 0.49, 0.45), u_deep * 0.72, 0.45),
+                 edge * (0.20 + fill * 0.22));
+    colour += edge * (key * 0.34 + 0.03);
+    colour = mix(colour, u_deep * 0.80, clamp(ring * 0.32, 0.0, 0.36));
+    colour = fit(colour);
+    colour = mix(colour, limit_luminance_min(colour, ${TEXT_LUMINANCE_FLOOR.toFixed(4)}),
+                 smoothstep(-2.0, -${TEXT_INSET.toFixed(1)}, d));
+
+    float cover = smoothstep(0.8, -0.8, d);
+    float glow = exp(-max(d, 0.0) / 20.0) * (0.1 + 0.32 * u_energy_x) * u_gain *
+        (1.0 - smoothstep(u_reach * 0.45, u_reach, d));
+    float lift = liquid(p - vec2(0.0, 14.0));
+    float shade = exp(-max(lift, 0.0) / 22.0) * 0.20 *
+        (1.0 - smoothstep(u_reach * 0.45, u_reach, lift));
+    vec2 rim = min(p, u_size - p);
+    float inside = smoothstep(0.0, 10.0, min(rim.x, rim.y + 10.0 * step(p.y, u_size.y * 0.5)));
+    vec3 halo = u_deep * 0.55 * glow * 0.35;
+    cogl_color_out = vec4(colour * cover + halo * (1.0 - cover),
+                          cover + (1.0 - cover) * max(glow * 0.5, shade));
+    cogl_color_out *= mix(inside, 1.0, cover) * u_opacity;
+}
+`;
+
 export const SEEKBAR_DECLARATIONS = `
 uniform float u_size_x, u_size_y;
 uniform float u_x0, u_x1, u_xh, u_cy;
 uniform float u_scale, u_amp, u_phase, u_radius;
-uniform float u_r, u_g, u_b, u_a, u_opacity;
+uniform float u_r, u_g, u_b, u_a, u_light, u_opacity;
 `;
 
 export const SEEKBAR_FRAGMENT = `
@@ -228,7 +293,7 @@ float d_handle = length(p - vec2(u_xh, u_cy)) - u_radius * u_scale;
 float handle_cov = smoothstep(0.6, -0.6, d_handle);
 float fg_cov = max(played_cov, handle_cov);
 vec4 fg = vec4(u_r, u_g, u_b, 1.0) * (fg_cov * u_a);
-vec4 bg = vec4(1.0) * (rest_cov * 0.24);
+vec4 bg = mix(vec4(1.0) * 0.24, vec4(0.169, 0.102, 0.118, 1.0) * 0.20, u_light) * rest_cov;
 cogl_color_out = (fg + bg * (1.0 - fg.a)) * u_opacity;
 `;
 
@@ -295,7 +360,7 @@ export const RADIAL_DECLARATIONS = `
 uniform float u_size_x, u_size_y;
 uniform float u_time;
 uniform float u_energy_x, u_energy_y, u_energy_z;
-uniform float u_live, u_gain, u_motion;
+uniform float u_live, u_gain, u_motion, u_light;
 uniform float u_c0_r, u_c0_g, u_c0_b;
 uniform float u_c2_r, u_c2_g, u_c2_b;
 uniform float u_opacity;
@@ -342,7 +407,8 @@ if (disc_cov <= 0.0) {
     float bar_d = length(vec2(along - clamped_r, perp)) - hw;
     float bar_cov = smoothstep(0.65, -0.65, bar_d);
     vec3 bar_col = mix(vec3(u_c0_r, u_c0_g, u_c0_b), vec3(u_c2_r, u_c2_g, u_c2_b), f);
-    vec4 disc = vec4(0.059, 0.055, 0.071, 1.0) * (0.65 * disc_cov);
+    vec4 disc = mix(vec4(0.059, 0.055, 0.071, 1.0) * 0.65,
+                    vec4(0.169, 0.102, 0.118, 1.0) * 0.10, u_light) * disc_cov;
     vec4 bar = vec4(bar_col, 1.0) * bar_cov;
     cogl_color_out = (bar + disc * (1.0 - bar.a)) * u_opacity;
 }

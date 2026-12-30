@@ -4,6 +4,9 @@
 // Cover palette in OKLCH. Pure: no GObject imports, runs under plain gjs.
 
 const BACKGROUND = [0x17 / 255, 0x1a / 255, 0x21 / 255];
+export const LIGHT_BACKGROUND = Object.freeze([0xf2 / 255, 0xed / 255, 0xe6 / 255]);
+export const LIGHT_GLYPH = Object.freeze([0xff / 255, 0xf7 / 255, 0xf2 / 255]);
+export const LIGHT_NEUTRAL_ACCENT = Object.freeze([0x7a / 255, 0x1f / 255, 0x2b / 255]);
 const MIN_CONTRAST = 4.5;
 const MAX_SAMPLES = 1024;
 const BINS = 24;
@@ -278,4 +281,58 @@ export function extractPalette(image) {
     } catch (e) {
         return _copyDefault();
     }
+}
+
+function _validRgb(rgb) {
+    return (Array.isArray(rgb) || rgb instanceof Float32Array || rgb instanceof Float64Array) &&
+        rgb.length >= 3 &&
+        Number.isFinite(rgb[0]) && Number.isFinite(rgb[1]) && Number.isFinite(rgb[2]);
+}
+
+function _lightAccentFromRgb(src) {
+    const {L, C, h} = _toOklch(
+        Math.min(1, Math.max(0, src[0])) * 255,
+        Math.min(1, Math.max(0, src[1])) * 255,
+        Math.min(1, Math.max(0, src[2])) * 255
+    );
+    if (!Number.isFinite(L) || !Number.isFinite(C) || !Number.isFinite(h) || C < 0.035)
+        return LIGHT_NEUTRAL_ACCENT.slice();
+    const chroma = Math.min(0.20, Math.max(0.08, C * 1.15));
+    let l = Math.min(0.56, Math.max(0.32, L * 0.62));
+    let rgb = _toRgb8(l, chroma, h);
+    while ((contrast(rgb, LIGHT_BACKGROUND) < MIN_CONTRAST ||
+        contrast(rgb, LIGHT_GLYPH) < MIN_CONTRAST) && l > 0.22) {
+        l = Math.max(0.22, l - 0.01);
+        rgb = _toRgb8(l, chroma, h);
+    }
+    if (!rgb.every(v => Number.isFinite(v) && v >= 0 && v <= 1))
+        return LIGHT_NEUTRAL_ACCENT.slice();
+    return rgb;
+}
+
+/**
+ * Returns the primary accent RGB `[r, g, b]` tuned for the active shell mode.
+ * Dark mode returns `palette[0]` verbatim; Morning/light mode preserves hue
+ * while ensuring >= 4.5:1 contrast against both `LIGHT_BACKGROUND` and
+ * `LIGHT_GLYPH`, falling back to Morning burgundy `#7A1F2B` for neutrals.
+ */
+export function accentForTheme(palette, isLight = false) {
+    const primary = _validRgb(palette?.[0]) ? palette[0] : DEFAULT_PALETTE[0];
+    if (!isLight)
+        return [primary[0], primary[1], primary[2]];
+    return _lightAccentFromRgb(primary);
+}
+
+/**
+ * Returns a `[primary, deep, accent]` palette whose primary and secondary
+ * stops maintain readability inside `RadialVisual` for both Night and Morning.
+ */
+export function radialPaletteForTheme(palette, isLight = false) {
+    const base = Array.isArray(palette) && palette.length >= 3 ? palette : DEFAULT_PALETTE;
+    const p0 = _validRgb(base[0]) ? base[0] : DEFAULT_PALETTE[0];
+    const p1 = _validRgb(base[1]) ? base[1] : DEFAULT_PALETTE[1];
+    const p2 = _validRgb(base[2]) ? base[2] : DEFAULT_PALETTE[2];
+    if (!isLight)
+        return [[p0[0], p0[1], p0[2]], [p1[0], p1[1], p1[2]], [p2[0], p2[1], p2[2]]];
+    return [_lightAccentFromRgb(p0), [p1[0], p1[1], p1[2]], _lightAccentFromRgb(p2)];
 }

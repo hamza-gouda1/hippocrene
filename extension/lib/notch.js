@@ -21,6 +21,7 @@ import {Liquid} from './liquid.js';
 import {Envelope, clamp, normalizeNotchRect} from './motionLogic.js';
 import {fitNotchTitle} from './notchTitleLogic.js';
 import {detachable, installSafeEmitter} from './signals.js';
+import {isLightShell, relativeLuminance} from './themeLogic.js';
 
 const THUMB = 22;
 const RING = 28;
@@ -186,6 +187,7 @@ export class Notch {
         this._titleText = null;
         this._titleWidth = -1;
         this._barsMoving = false;
+        this._isLight = false;
         this._pendingOpenFlight = null;
         this._pendingFlightTimer = 0;
         this._openFlightRetries = 0;
@@ -210,6 +212,7 @@ export class Notch {
         this._buildMenu({sources, mixer});
         this._connect();
         this._syncMotion();
+        this._syncTheme();
         this._showCover();
         this._sync();
     }
@@ -303,7 +306,8 @@ export class Notch {
         this._liquidBodyRectBuf = null;
         this._levels.stop();
         for (const object of [this._model, this._mixer, this._settings,
-            this._anchor, this._holder, this._themeContext, Main.layoutManager, this._button,
+            this._anchor, this._holder, this._themeContext, Main.panel, St.Settings.get(),
+            Main.layoutManager, this._button,
             this._button.menu, this._button.menu.actor, this._ring, this._title,
             this._card, this._card.actor])
             object?.disconnectObject(this);
@@ -311,6 +315,7 @@ export class Notch {
         this._card.setShown(false);
         this._button.menu.close(BoxPointer.PopupAnimation.NONE);
         this._anchor.remove_style_class_name('hippocrene-joined');
+        this._anchor.remove_style_class_name('hippocrene-light');
         Main.panel.offscreen_redirect = this._panelRedirect;
 
         // Restyling and closing above can still queue an update, so stop that
@@ -505,12 +510,17 @@ export class Notch {
             this._queueSync();
         }, this);
         this._themeContext = St.ThemeContext.get_for_stage(global.stage);
-        this._themeContext.connectObject('notify::scale-factor', () => {
-            this._anchorAlloc = null;
-            this._holderPos = null;
-            this._fitTitle();
-            this._queueSync();
-        }, this);
+        this._themeContext.connectObject(
+            'notify::scale-factor', () => {
+                this._anchorAlloc = null;
+                this._holderPos = null;
+                this._fitTitle();
+                this._queueSync();
+            },
+            'changed', () => this._syncTheme(),
+            this);
+        Main.panel.connectObject('style-changed', () => this._syncTheme(), this);
+        St.Settings.get().connectObject('notify::color-scheme', () => this._syncTheme(), this);
         Main.layoutManager.connectObject('monitors-changed', () => {
             this._anchorAlloc = null;
             this._holderPos = null;
@@ -558,6 +568,7 @@ export class Notch {
             this._anchor.add_style_class_name('hippocrene-joined');
         else
             this._anchor.remove_style_class_name('hippocrene-joined');
+        this._syncTheme();
         if (joining) {
             const origin = this._holderPos ?? (this._anchorAlloc
                 ? [this._anchorAlloc.x, this._anchorAlloc.y] : null);
@@ -588,6 +599,47 @@ export class Notch {
         const calm = this._settings.get_string('motion') === 'calm';
         this._liquid.setCalm(calm);
         this._card.setCalm(calm);
+    }
+
+    _detectLight() {
+        let panelFgLuminance = NaN;
+        if (Main.panel?.get_stage?.()) {
+            try {
+                const c = Main.panel.get_theme_node().get_foreground_color();
+                panelFgLuminance = relativeLuminance([c.red / 255, c.green / 255, c.blue / 255]);
+            } catch (_e) {
+                panelFgLuminance = NaN;
+            }
+        }
+        const scheme = St.Settings.get().color_scheme;
+        const colorScheme = scheme === St.SystemColorScheme?.PREFER_LIGHT
+            ? 'prefer-light'
+            : scheme === St.SystemColorScheme?.PREFER_DARK
+                ? 'prefer-dark'
+                : 'default';
+        return isLightShell({panelFgLuminance, colorScheme});
+    }
+
+    _syncTheme() {
+        if (!this._button || !this._anchor || !this._liquid || !this._card)
+            return;
+        const light = this._detectLight();
+        const joined = this._anchor.has_style_class_name('hippocrene-joined');
+        if (light && joined)
+            this._anchor.add_style_class_name('hippocrene-light');
+        else
+            this._anchor.remove_style_class_name('hippocrene-light');
+        if (light)
+            this._button.add_style_class_name('hippocrene-light');
+        else
+            this._button.remove_style_class_name('hippocrene-light');
+        this._liquid.setLight(light);
+        this._card.setLight(light);
+        this._thumb?.setLight?.(light);
+        if (light !== this._isLight) {
+            this._isLight = light;
+            this._ring?.queue_repaint();
+        }
     }
 
     _syncLevels() {
@@ -779,6 +831,7 @@ export class Notch {
                     pixbuf: this._model.cover?.pixbuf ?? null,
                     texture: this._coverTexture(),
                     gain: this._model.playing ? 1 : 0,
+                    light: this._isLight,
                     durationMs: calm ? 280 : 420,
                     onEnd: this._flightEndFn,
                 });
@@ -812,6 +865,7 @@ export class Notch {
                 pixbuf: this._model.cover?.pixbuf ?? null,
                 texture: this._coverTexture(),
                 gain: this._model.playing ? 1 : 0,
+                light: this._isLight,
                 durationMs: calm ? 420 : 580,
                 onEnd: this._flightEndFn,
             });
@@ -959,6 +1013,7 @@ export class Notch {
                             pixbuf: this._model.cover?.pixbuf ?? null,
                             texture: this._coverTexture(),
                             gain: this._model.playing ? 1 : 0,
+                            light: this._isLight,
                             durationMs: calm ? 420 : 580,
                             onEnd: this._flightEndFn,
                         });
@@ -1048,10 +1103,16 @@ export class Notch {
             return;
         }
         cr.setLineWidth(line);
-        cr.setSourceRGBA(1, 1, 1, 0.2);
+        if (this._isLight)
+            cr.setSourceRGBA(43 / 255, 26 / 255, 30 / 255, 0.18);
+        else
+            cr.setSourceRGBA(1, 1, 1, 0.2);
         cr.arc(width / 2, height / 2, radius, 0, 2 * Math.PI);
         cr.stroke();
-        cr.setSourceRGBA(1, 1, 1, 0.95);
+        if (this._isLight)
+            cr.setSourceRGBA(43 / 255, 26 / 255, 30 / 255, 0.85);
+        else
+            cr.setSourceRGBA(1, 1, 1, 0.95);
         cr.arc(width / 2, height / 2, radius, -Math.PI / 2,
             -Math.PI / 2 + 2 * Math.PI * this._ringStep / RING_STEPS);
         cr.stroke();

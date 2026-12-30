@@ -18,7 +18,7 @@ const CLOCK_LIMIT = 900;
 const UNIFORM_NAMES = [
     'u_size_x', 'u_size_y', 'u_time',
     'u_energy_x', 'u_energy_y', 'u_energy_z',
-    'u_live', 'u_gain', 'u_motion',
+    'u_live', 'u_gain', 'u_motion', 'u_light',
     'u_c0_r', 'u_c0_g', 'u_c0_b',
     'u_c2_r', 'u_c2_g', 'u_c2_b',
     'u_opacity',
@@ -94,6 +94,7 @@ class HippocreneRadialEffect extends Clutter.Effect {
         this._setScalar('u_live', s.live);
         this._setScalar('u_gain', s.gain);
         this._setScalar('u_motion', s.motion);
+        this._setScalar('u_light', s.light);
         this._setScalar('u_c0_r', c0[0]);
         this._setScalar('u_c0_g', c0[1]);
         this._setScalar('u_c0_b', c0[2]);
@@ -118,6 +119,7 @@ export class RadialVisual {
         this._shown = false;
         this._playing = false;
         this._calm = false;
+        this._light = false;
         this._live = false;
         this._gain = 0;
         this._clock = 0;
@@ -130,6 +132,7 @@ export class RadialVisual {
             live: 0,
             gain: 0,
             motion: 1,
+            light: 0,
             c0: [...DEFAULT_PALETTE[0]],
             c2: [...DEFAULT_PALETTE[2]],
         };
@@ -206,6 +209,17 @@ export class RadialVisual {
             return;
         this._calm = calm === true;
         this._syncState();
+    }
+
+    setLight(light) {
+        if (this._gone)
+            return;
+        const next = light === true;
+        if (next === this._light)
+            return;
+        this._light = next;
+        this._state.light = next ? 1 : 0;
+        this._ringActor?.queue_redraw();
     }
 
     setIcon(gicon) {

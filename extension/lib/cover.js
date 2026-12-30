@@ -150,6 +150,7 @@ export class Cover {
         this._progress = 1;
         this._direction = 1;
         this._playing = true;
+        this._light = false;
         this._gain = 1;
         this._pacer = new FramePacer(FPS);
 
@@ -218,6 +219,25 @@ export class Cover {
             this._finish();
     }
 
+    setLight(light) {
+        if (!this.actor)
+            return;
+        const next = Boolean(light);
+        if (next === this._light)
+            return;
+        this._light = next;
+        for (const layer of [this._back, this._front]) {
+            if (layer && !layer.effect)
+                layer.actor.style = this._emptyStyle(layer.lastRadius);
+        }
+    }
+
+    _emptyStyle(rounded) {
+        if (this._light)
+            return `background-color: #e6ddd0; color: #5c4e47; border-radius: ${rounded}px;`;
+        return `background-color: #262b36; color: #dfe2e8; border-radius: ${rounded}px;`;
+    }
+
     get texture() {
         return this._front?.effect?.texture ?? null;
     }
@@ -259,7 +279,7 @@ export class Cover {
         const rounded = Math.round(this._radius);
         const actor = new St.Bin({
             style_class: 'hippocrene-cover-layer hippocrene-cover-empty',
-            style: `background-color: #262b36; color: #dfe2e8; border-radius: ${rounded}px;`,
+            style: this._emptyStyle(rounded),
             x_expand: true,
             y_expand: true,
             child: new St.Icon({
@@ -337,7 +357,7 @@ export class Cover {
             if (!fx) {
                 if (layer.lastRadius !== rounded) {
                     layer.lastRadius = rounded;
-                    layer.actor.style = `background-color: #262b36; color: #dfe2e8; border-radius: ${rounded}px;`;
+                    layer.actor.style = this._emptyStyle(rounded);
                 }
                 layer.actor.opacity = layer === this._front ? Math.round(eased * 255) : 255;
                 continue;

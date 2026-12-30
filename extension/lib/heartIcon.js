@@ -88,8 +88,18 @@ export class HeartIcon {
             cr.setLineJoin(Cairo.LineJoin.ROUND);
             cr.stroke();
         } else {
-            cr.setSourceRGBA(223 / 255, 226 / 255, 232 / 255, 0.92);
-            cr.setLineWidth(1.9);
+            const color = area.get_theme_node().get_foreground_color();
+            if (color.alpha > 0) {
+                cr.setSourceRGBA(
+                    color.red / 255,
+                    color.green / 255,
+                    color.blue / 255,
+                    (color.alpha / 255) * 0.92
+                );
+            } else {
+                cr.setSourceRGBA(223 / 255, 226 / 255, 232 / 255, 0.92);
+            }
+            cr.setLineWidth(1.88);
             cr.setLineJoin(Cairo.LineJoin.ROUND);
             cr.setLineCap(Cairo.LineCap.ROUND);
             cr.stroke();

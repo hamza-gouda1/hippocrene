@@ -28,7 +28,7 @@ const BIG_STEP_S = 30;
 const UNIFORM_NAMES = [
     'u_size_x', 'u_size_y', 'u_x0', 'u_x1', 'u_xh', 'u_cy',
     'u_scale', 'u_amp', 'u_phase', 'u_radius',
-    'u_r', 'u_g', 'u_b', 'u_a', 'u_opacity',
+    'u_r', 'u_g', 'u_b', 'u_a', 'u_light', 'u_opacity',
 ];
 
 let _basePipeline = null;
@@ -114,6 +114,7 @@ class HippocreneSeekBarEffect extends Clutter.Effect {
         this._setScalar('u_g', color.green / 255);
         this._setScalar('u_b', color.blue / 255);
         this._setScalar('u_a', color.alpha / 255);
+        this._setScalar('u_light', state.light ? 1 : 0);
         this._setScalar('u_opacity', opacity);
 
         const pipelineNode = new Clutter.PipelineNode(this._pipeline);
@@ -137,6 +138,7 @@ export class SeekBar extends Emitter {
         this._shown = false;
         this._playing = false;
         this._calm = false;
+        this._light = false;
         this._seekable = false;
         this._hover = false;
         this._focus = false;
@@ -246,6 +248,14 @@ export class SeekBar extends Emitter {
             return;
         this._calm = calm === true;
         this._wake();
+    }
+
+    setLight(light) {
+        const next = light === true;
+        if (this._light === next)
+            return;
+        this._light = next;
+        this._redraw();
     }
 
     _ensureEffect() {
@@ -402,6 +412,7 @@ export class SeekBar extends Emitter {
             amp: WAVE_HEIGHT * s * this._amp,
             phase: this._phase * s,
             radius: this._radius,
+            light: this._light,
         };
     }
 

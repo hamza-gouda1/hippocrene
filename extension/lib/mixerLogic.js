@@ -60,3 +60,22 @@ export function outputIconCandidates({iconName = '', formFactor = '', portName =
     add('audio-speakers-symbolic');
     return candidates;
 }
+
+/**
+ * Maps an audio output's metadata to a compact hairline icon kind:
+ * `'headset' | 'headphones' | 'display' | 'speaker'`.
+ */
+export function outputIconKind({iconName = '', formFactor = '', portName = ''} = {}) {
+    const raw = typeof iconName === 'string' ? iconName.toLowerCase() : '';
+    const ff = typeof formFactor === 'string' ? formFactor.toLowerCase() : '';
+    const port = typeof portName === 'string' ? portName.toLowerCase() : '';
+    const combined = `${raw} ${ff} ${port}`;
+    if (combined.includes('headset') || combined.includes('handsfree'))
+        return 'headset';
+    if (combined.includes('headphone'))
+        return 'headphones';
+    if (combined.includes('hdmi') || combined.includes('display') ||
+        combined.includes('tv') || combined.includes('monitor'))
+        return 'display';
+    return 'speaker';
+}

@@ -16,9 +16,10 @@ import {Slider} from 'resource:///org/gnome/shell/ui/slider.js';
 import {Emitter, detachable} from './signals.js';
 
 import {canActivateApp, resolveApp} from './appLaunchLogic.js';
-import {outputIconCandidates} from './mixerLogic.js';
+import {HairlineIcon} from './hairlineIcon.js';
+import {outputIconKind} from './mixerLogic.js';
 import {ImageMeltEffect, cropTo, textureFor} from './cover.js';
-import {DEFAULT_PALETTE} from './palette.js';
+import {DEFAULT_PALETTE, accentForTheme, radialPaletteForTheme} from './palette.js';
 import {
     COVER_CLICK_SLOP, FramePacer, clamp, coverTilt, easeOutExpo,
     evaluateThrow, trackTextSlide,
@@ -40,9 +41,9 @@ const LANDSCAPE = [184, 104];
 const LANDSCAPE_RATIO = 1.5;
 const TITLE_LINES = 3;
 const SKIP_US = 10e6;
-const DRAWER_MS = 420;
-const CLOSE_MS = 240;
-const ROW_STAGGER_MS = 55;
+const DRAWER_MS = 220;
+const CLOSE_MS = 220;
+const ROW_STAGGER_MS = 28;
 const VOLUME_INTERVAL_MS = 33;
 const ICON_FALLBACK = 'audio-x-generic-symbolic';
 // After the user scrolls the lyrics by hand, they stay where they are for this long.
@@ -137,6 +138,14 @@ class HippocreneQueueRow extends FlatBox {
 
 // Lyrics scroll too, and a wrapped line needs its natural height for the same
 // reason.
+const LyricsRow = GObject.registerClass(
+class HippocreneLyricsRow extends FlatBox {
+    vfunc_get_preferred_height(forWidth) {
+        const [, natural] = super.vfunc_get_preferred_height(forWidth);
+        return [natural, natural];
+    }
+});
+
 const LyricsLine = GObject.registerClass(
 class HippocreneLyricsLine extends St.Label {
     vfunc_get_preferred_height(forWidth) {
@@ -426,7 +435,9 @@ export class Card extends Emitter {
         this._destroyed = false;
         this._shown = false;
         this._calm = false;
+        this._light = false;
         this._accent = '';
+        this._accentRgb = DEFAULT_PALETTE[0];
         this._landscape = false;
         this._height = -1;
         this._trackSig = '';
@@ -453,6 +464,8 @@ export class Card extends Emitter {
         this._lyricsDrawerToken = 0;
         this._lyricsTimer = 0;
         this._lyricsLines = [];
+        this._lyricsRows = [];
+        this._lyricsBars = [];
         this._lyricsCurrent = -1;
         this._lyricsRendered = null;
         this._lyricsOffsets = null;
@@ -460,6 +473,7 @@ export class Card extends Emitter {
         this._lyricsPending = false;
         this._lyricsAdj = null;
         this._lyricsToggle = null;
+        this._lyricsIcon = null;
         this._lyricsChevron = null;
         this._lyricsScroll = null;
         this._lyricsBox = null;
@@ -828,9 +842,10 @@ export class Card extends Emitter {
         this._streamRow.x_align = Clutter.ActorAlign.FILL;
 
         // Compact audio output device chip + collapsible picker
-        this._outputIcon = new St.Icon({
+        this._outputIcon = new HairlineIcon({
+            kind: 'speaker',
+            size: 15,
             style_class: 'hippocrene-output-icon',
-            y_align: Clutter.ActorAlign.CENTER,
         });
         this._outputLabel = new St.Label({
             style_class: 'hippocrene-output-label',
@@ -838,10 +853,10 @@ export class Card extends Emitter {
         });
         this._outputLabel.clutter_text.single_line_mode = true;
         this._outputLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        this._outputChevron = new St.Icon({
-            icon_name: 'pan-down-symbolic',
+        this._outputChevron = new HairlineIcon({
+            kind: 'chevron',
+            size: 13,
             style_class: 'hippocrene-output-chevron',
-            y_align: Clutter.ActorAlign.CENTER,
         });
         this._outputButton = new FlatButton({
             style_class: 'hippocrene-output',
@@ -885,6 +900,7 @@ export class Card extends Emitter {
 
         // Footer (Spotify Like / Queue widgets are built lazily only once signed in)
         this._queueLabel = null;
+        this._queueIcon = null;
         this._queueChevron = null;
         this._queueToggle = null;
         this._spotifyStatus = null;
@@ -896,10 +912,10 @@ export class Card extends Emitter {
             style_class: 'hippocrene-footer-label',
             y_align: Clutter.ActorAlign.CENTER,
         });
-        this._chevron = new St.Icon({
-            icon_name: 'pan-down-symbolic',
-            style_class: 'hippocrene-icon',
-            y_align: Clutter.ActorAlign.CENTER,
+        this._chevron = new HairlineIcon({
+            kind: 'chevron',
+            size: 14,
+            style_class: 'hippocrene-pill-chevron',
         });
         this._footer = new FlatButton({
             style_class: 'hippocrene-footer',
@@ -967,6 +983,19 @@ export class Card extends Emitter {
         this._radial?.setSize(radialSize, radialSize);
         this._playIcon?.setSize(Math.round(26 * s));
         this._heartIcon?.setSize(Math.round(20 * s));
+        this._outputIcon?.setLogicalSize(15, s);
+        this._outputChevron?.setLogicalSize(13, s);
+        this._queueIcon?.setLogicalSize(16, s);
+        this._queueChevron?.setLogicalSize(14, s);
+        this._lyricsIcon?.setLogicalSize(16, s);
+        this._lyricsChevron?.setLogicalSize(14, s);
+        this._chevron?.setLogicalSize(14, s);
+        for (const row of this._outputRows.values()) {
+            row.icon?.setLogicalSize?.(18, s);
+            row.check?.setLogicalSize?.(15, s);
+        }
+        for (const row of this._rows.values())
+            row.check?.setLogicalSize?.(15, s);
         this._fitTitle();
         this._emitResized();
     }
@@ -1023,6 +1052,25 @@ export class Card extends Emitter {
         }
         this._bar.setCalm(this._calm);
         this._radial?.setCalm(this._calm);
+    }
+
+    setLight(light) {
+        if (this._destroyed)
+            return;
+        const next = Boolean(light);
+        if (next === this._light)
+            return;
+        this._light = next;
+        if (next)
+            this._root?.add_style_class_name('hippocrene-light');
+        else
+            this._root?.remove_style_class_name('hippocrene-light');
+        this._bar?.setLight(next);
+        this._cover?.setLight?.(next);
+        this._radial?.setLight(next);
+        this._accent = '';
+        this._applyAccent();
+        this._heartIcon?.actor?.queue_repaint();
     }
 
     _canTilt() {
@@ -1368,15 +1416,25 @@ export class Card extends Emitter {
             this._cover.setSize?.(...this._coverSize());
         }
         this._cover.show(cover?.pixbuf ?? null, first ? 1 : this._model.direction);
-        this._radial?.setPalette(cover?.palette ?? null);
-        this._heartIcon?.setColor(cover?.palette?.[0] ?? DEFAULT_PALETTE[0]);
         this._applyAccent();
         this._fitTitle();
         this._emitResized();
     }
 
+    _accentBarStyle() {
+        return `background-color: ${cssColor(this._accentRgb)};`;
+    }
+
     _applyAccent() {
-        const colour = cssColor(this._model.cover?.palette?.[0] ?? DEFAULT_PALETTE[0]);
+        const palette = this._model.cover?.palette ?? DEFAULT_PALETTE;
+        const rgb = accentForTheme(palette, this._light);
+        const colour = cssColor(rgb);
+        this._accentRgb = rgb;
+        this._radial?.setPalette(radialPaletteForTheme(palette, this._light));
+        this._heartIcon?.setColor(rgb);
+        const bar = this._lyricsBars?.[this._lyricsCurrent];
+        if (bar)
+            bar.style = this._accentBarStyle();
         if (colour === this._accent)
             return;
         this._accent = colour;
@@ -1485,7 +1543,7 @@ export class Card extends Emitter {
             _set(this._cover.actor, 'visible', media);
         this._radial?.setActive(!media);
         this._radial?.setIcon(this._appIcon.gicon);
-        this._radial?.setPalette(model.cover?.palette ?? null);
+        this._radial?.setPalette(radialPaletteForTheme(model.cover?.palette ?? DEFAULT_PALETTE, this._light));
         this._radial?.setPlaying(model.playing && this._shown);
         const skips = mode === 'full';
         const jumps = mode === 'seek';
@@ -1625,6 +1683,7 @@ export class Card extends Emitter {
             return;
         this._radial = new RadialVisual({size: Math.round(COVER * _scale())});
         this._coverTilt.add_child(this._radial.actor);
+        this._radial.setLight(this._light);
         this._radial.setCalm(this._calm);
         this._radial.setShown(this._shown);
     }
@@ -1664,7 +1723,7 @@ export class Card extends Emitter {
         this._playRingStartUs = GLib.get_monotonic_time();
         this._playRingMaxScale = this._calm ? 1.38 : 1.7;
         this._playRingRadius = (starting ? 22 : 31) * s;
-        this._playRingRgb = this._model.cover?.palette?.[0] ?? DEFAULT_PALETTE[0];
+        this._playRingRgb = accentForTheme(this._model.cover?.palette ?? DEFAULT_PALETTE, this._light);
         this._playRing.set({visible: true, opacity: 230, scale_x: 1, scale_y: 1});
         this._playRingEffect.setParams({
             width: sz,
@@ -2044,10 +2103,15 @@ export class Card extends Emitter {
         });
         this._queueLabel.clutter_text.single_line_mode = true;
         this._queueLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        this._queueChevron = new St.Icon({
-            icon_name: 'pan-down-symbolic',
-            style_class: 'hippocrene-icon',
-            y_align: Clutter.ActorAlign.CENTER,
+        this._queueIcon = new HairlineIcon({
+            kind: 'queue',
+            size: 16,
+            style_class: 'hippocrene-pill-icon',
+        });
+        this._queueChevron = new HairlineIcon({
+            kind: 'chevron',
+            size: 14,
+            style_class: 'hippocrene-pill-chevron',
         });
         this._queueToggle = new FlatButton({
             style_class: 'hippocrene-footer hippocrene-queue-toggle',
@@ -2059,11 +2123,7 @@ export class Card extends Emitter {
             accessible_name: _('Up next'),
             visible: false,
             child: _box({style: 'spacing: 8px;', x_expand: true}, [
-                new St.Icon({
-                    icon_name: 'view-list-symbolic',
-                    style_class: 'hippocrene-icon',
-                    y_align: Clutter.ActorAlign.CENTER,
-                }),
+                this._queueIcon,
                 this._queueLabel,
                 this._queueChevron,
             ]),
@@ -2132,7 +2192,7 @@ export class Card extends Emitter {
         _set(this._likeWrap, 'visible', available);
         const liked = Boolean(available && sp.liked === true);
         this._heartIcon?.setLiked(liked);
-        this._heartIcon?.setColor(this._model.cover?.palette?.[0] ?? DEFAULT_PALETTE[0]);
+        this._heartIcon?.setColor(accentForTheme(this._model.cover?.palette ?? DEFAULT_PALETTE, this._light));
         this._toggle(this._like, liked);
         _set(this._like, 'accessible_name',
             liked ? _('Remove from liked songs') : _('Like this track'));
@@ -2184,7 +2244,7 @@ export class Card extends Emitter {
         const ox = Math.max(bw, 34 * s) / 2;
         const oy = Math.max(bh, 34 * s) / 2;
         const dotSize = Math.max(4, Math.round(6 * s));
-        const colour = cssColor(this._model.cover?.palette?.[0] ?? DEFAULT_PALETTE[0]);
+        const colour = cssColor(accentForTheme(this._model.cover?.palette ?? DEFAULT_PALETTE, this._light));
         const count = this._likeSparks?.length ?? 0;
         const factor = this._calm ? 0.6 : 1;
         const specs = [];
@@ -2275,7 +2335,8 @@ export class Card extends Emitter {
             this._closeLyricsDrawer(false);
         this._queueOpen = true;
         ++this._queueDrawerToken;
-        this._queueChevron.icon_name = 'pan-up-symbolic';
+        this._queueToggle.add_style_class_name('hippocrene-pill-open');
+        this._queueChevron.setExpanded(true, animate, DRAWER_MS);
         this._queueToggle.add_accessible_state(Atk.StateType.EXPANDED);
         this._spotify.setQueueOpen(true);
         _set(this._spotifyStatus, 'visible', false);
@@ -2298,7 +2359,7 @@ export class Card extends Emitter {
         this._queueDrawer.ease({
             height: target,
             duration: DRAWER_MS,
-            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            mode: Clutter.AnimationMode.EASE_OUT_QUART,
             onComplete: this._queueOpenDoneFn,
         });
     }
@@ -2316,7 +2377,8 @@ export class Card extends Emitter {
         this._queueAnimating = false;
         const token = ++this._queueDrawerToken;
         this._spotify?.setQueueOpen(false);
-        this._queueChevron.icon_name = 'pan-down-symbolic';
+        this._queueToggle.remove_style_class_name('hippocrene-pill-open');
+        this._queueChevron.setExpanded(false, animate, CLOSE_MS);
         this._queueToggle.remove_accessible_state(Atk.StateType.EXPANDED);
         this._queueCloseDoneFn ??= detachable(this, '_onQueueClosed');
         this._queueDrawer.remove_all_transitions();
@@ -2327,7 +2389,7 @@ export class Card extends Emitter {
             this._queueDrawer.ease({
                 height: 0,
                 duration: CLOSE_MS,
-                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                mode: Clutter.AnimationMode.EASE_OUT_QUART,
                 onComplete: this._queueCloseDoneFn,
             });
             return;
@@ -2391,7 +2453,12 @@ export class Card extends Emitter {
                         return label;
                     });
                 const col = _box({vertical: true, x_expand: true, clip_to_allocation: true}, lines);
-                const row = new QueueRow({style_class: 'hippocrene-queue-row', x_expand: true});
+                const row = new QueueRow({
+                    style_class: 'hippocrene-queue-row',
+                    x_expand: true,
+                    reactive: true,
+                    track_hover: true,
+                });
                 row.add_child(cover);
                 row.add_child(col);
                 box.add_child(row);
@@ -2417,8 +2484,8 @@ export class Card extends Emitter {
             this._queueDrawer.remove_transition('height');
             this._queueDrawer.ease({
                 height: target,
-                duration: 240,
-                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                duration: DRAWER_MS,
+                mode: Clutter.AnimationMode.EASE_OUT_QUART,
                 onComplete: this._queueOpenDoneFn,
             });
         } else {
@@ -2556,8 +2623,11 @@ export class Card extends Emitter {
         this._lyricsScroll = null;
         this._lyricsBox = null;
         this._lyricsToggle = null;
+        this._lyricsIcon = null;
         this._lyricsChevron = null;
         this._lyricsLines = [];
+        this._lyricsRows = [];
+        this._lyricsBars = [];
         this._lyricsRendered = null;
         this._lyricsOffsets = null;
     }
@@ -2565,10 +2635,15 @@ export class Card extends Emitter {
     _ensureLyricsUi() {
         if (this._lyricsToggle || this._destroyed || !this._root)
             return;
-        this._lyricsChevron = new St.Icon({
-            icon_name: 'pan-down-symbolic',
-            style_class: 'hippocrene-icon',
-            y_align: Clutter.ActorAlign.CENTER,
+        this._lyricsIcon = new HairlineIcon({
+            kind: 'lyrics',
+            size: 16,
+            style_class: 'hippocrene-pill-icon',
+        });
+        this._lyricsChevron = new HairlineIcon({
+            kind: 'chevron',
+            size: 14,
+            style_class: 'hippocrene-pill-chevron',
         });
         const label = new St.Label({
             style_class: 'hippocrene-footer-label',
@@ -2589,11 +2664,7 @@ export class Card extends Emitter {
             accessible_name: _('Lyrics'),
             visible: false,
             child: _box({style: 'spacing: 8px;', x_expand: true}, [
-                new St.Icon({
-                    icon_name: 'format-justify-fill-symbolic',
-                    style_class: 'hippocrene-icon',
-                    y_align: Clutter.ActorAlign.CENTER,
-                }),
+                this._lyricsIcon,
                 label,
                 this._lyricsChevron,
             ]),
@@ -2684,7 +2755,8 @@ export class Card extends Emitter {
             this._closeQueueDrawer(false);
         this._lyricsOpen = true;
         ++this._lyricsDrawerToken;
-        this._lyricsChevron.icon_name = 'pan-up-symbolic';
+        this._lyricsToggle.add_style_class_name('hippocrene-pill-open');
+        this._lyricsChevron.setExpanded(true, animate, DRAWER_MS);
         this._lyricsToggle.add_accessible_state(Atk.StateType.EXPANDED);
         this._lyricsDrawer.remove_all_transitions();
         this._lyricsDrawer.show();
@@ -2708,7 +2780,7 @@ export class Card extends Emitter {
         this._lyricsDrawer.ease({
             height: target,
             duration: DRAWER_MS,
-            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            mode: Clutter.AnimationMode.EASE_OUT_QUART,
             onComplete: this._lyricsOpenDoneFn,
         });
     }
@@ -2728,7 +2800,8 @@ export class Card extends Emitter {
         this._stopLyricsTimer();
         this._lyricsAdj?.remove_transition?.('value');
         this._lyrics?.setOpen(false);
-        this._lyricsChevron.icon_name = 'pan-down-symbolic';
+        this._lyricsToggle.remove_style_class_name('hippocrene-pill-open');
+        this._lyricsChevron.setExpanded(false, animate, CLOSE_MS);
         this._lyricsToggle.remove_accessible_state(Atk.StateType.EXPANDED);
         this._lyricsCloseDoneFn ??= detachable(this, '_onLyricsClosed');
         this._lyricsDrawer.remove_all_transitions();
@@ -2739,7 +2812,7 @@ export class Card extends Emitter {
             this._lyricsDrawer.ease({
                 height: 0,
                 duration: CLOSE_MS,
-                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                mode: Clutter.AnimationMode.EASE_OUT_QUART,
                 onComplete: this._lyricsCloseDoneFn,
             });
             return;
@@ -2775,6 +2848,8 @@ export class Card extends Emitter {
     _clearLyricsRows() {
         this._lyricsBox?.destroy_all_children();
         this._lyricsLines = [];
+        this._lyricsRows = [];
+        this._lyricsBars = [];
         this._lyricsCurrent = -1;
         this._lyricsRendered = null;
         this._lyricsOffsets = null;
@@ -2829,21 +2904,59 @@ export class Card extends Emitter {
         case 'plain': {
             const synced = state === 'synced';
             for (const {text} of lines) {
+                const rtl = Boolean(text) && _direction(text) === Clutter.TextDirection.RTL;
+                const row = new LyricsRow({
+                    style_class: rtl
+                        ? 'hippocrene-lyrics-row hippocrene-lyrics-row-rtl'
+                        : 'hippocrene-lyrics-row',
+                    x_expand: true,
+                    // Explicit LTR container keeps bar placement deterministic
+                    // even when the Shell UI itself runs in RTL.
+                    text_direction: Clutter.TextDirection.LTR,
+                });
                 const line = new LyricsLine({
-                    style_class: text ? 'hippocrene-lyrics-line' : 'hippocrene-lyrics-line hippocrene-lyrics-gap',
+                    style_class: text
+                        ? 'hippocrene-lyrics-line'
+                        : 'hippocrene-lyrics-line hippocrene-lyrics-gap',
                     text: text || (synced ? '♪' : ''),
                     x_expand: true,
                     x_align: Clutter.ActorAlign.FILL,
                 });
                 line.clutter_text.line_wrap = true;
                 line.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
-                if (text && _direction(text) === Clutter.TextDirection.RTL)
+                if (rtl)
                     line.add_style_class_name('hippocrene-text-rtl');
-                box.add_child(line);
+                let bar = null;
+                if (synced && text) {
+                    bar = new FlatWidget({
+                        style_class: rtl
+                            ? 'hippocrene-lyrics-bar hippocrene-lyrics-bar-rtl'
+                            : 'hippocrene-lyrics-bar',
+                        reactive: false,
+                        can_focus: false,
+                        y_align: Clutter.ActorAlign.FILL,
+                        opacity: 0,
+                    });
+                    bar.style = this._accentBarStyle();
+                }
+                if (bar) {
+                    if (rtl) {
+                        row.add_child(line);
+                        row.add_child(bar);
+                    } else {
+                        row.add_child(bar);
+                        row.add_child(line);
+                    }
+                } else {
+                    row.add_child(line);
+                }
+                box.add_child(row);
                 // A new child takes its parent's direction, so this comes last.
                 if (text)
                     _text(line, text, true);
                 this._lyricsLines.push(line);
+                this._lyricsRows.push(row);
+                this._lyricsBars.push(bar);
             }
             this._lyricsPending = synced;
             break;
@@ -2866,8 +2979,8 @@ export class Card extends Emitter {
             this._lyricsDrawer.remove_transition('height');
             this._lyricsDrawer.ease({
                 height: target,
-                duration: 240,
-                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                duration: DRAWER_MS,
+                mode: Clutter.AnimationMode.EASE_OUT_QUART,
                 onComplete: this._lyricsOpenDoneFn,
             });
         } else {
@@ -2914,11 +3027,21 @@ export class Card extends Emitter {
         if (index === this._lyricsCurrent)
             return;
         const lines = this._lyricsLines;
+        const rows = this._lyricsRows;
+        const bars = this._lyricsBars;
         lines[this._lyricsCurrent]?.remove_style_class_name('hippocrene-lyrics-current');
+        rows[this._lyricsCurrent]?.remove_style_class_name('hippocrene-lyrics-row-current');
+        if (bars[this._lyricsCurrent])
+            bars[this._lyricsCurrent].opacity = 0;
         // The offsets are measured with every line at its normal size.
         this._lyricsMeasure();
         this._lyricsCurrent = index;
         lines[index]?.add_style_class_name('hippocrene-lyrics-current');
+        rows[index]?.add_style_class_name('hippocrene-lyrics-row-current');
+        if (bars[index]) {
+            bars[index].style = this._accentBarStyle();
+            bars[index].opacity = 255;
+        }
         this._lyricsScrollToCurrent();
     }
 
@@ -2931,11 +3054,14 @@ export class Card extends Emitter {
         if (this._lyricsOffsets)
             return;
         const width = this._lyricsWidth();
+        const items = this._lyricsRows.length === this._lyricsLines.length
+            ? this._lyricsRows
+            : this._lyricsLines;
         const offsets = [];
         let y = 0;
-        for (const line of this._lyricsLines) {
+        for (const item of items) {
             offsets.push(y);
-            y += line.get_preferred_height(width)[1];
+            y += item.get_preferred_height(width)[1];
         }
         this._lyricsOffsets = offsets;
     }
@@ -2985,9 +3111,7 @@ export class Card extends Emitter {
     }
 
     _syncOutputIcon(icon, output) {
-        const gicon = Gio.ThemedIcon.new_from_names(outputIconCandidates(output));
-        if (!icon.gicon || !icon.gicon.equal?.(gicon))
-            icon.gicon = gicon;
+        icon?.setKind?.(outputIconKind(output));
     }
 
     _syncOutput() {
@@ -3033,7 +3157,8 @@ export class Card extends Emitter {
             this._closeLyricsDrawer(false);
         this._outputOpen = true;
         ++this._outputDrawerToken;
-        this._outputChevron.icon_name = 'pan-up-symbolic';
+        this._outputButton.add_style_class_name('hippocrene-pill-open');
+        this._outputChevron.setExpanded(true, animate, DRAWER_MS);
         this._outputButton.add_accessible_state(Atk.StateType.EXPANDED);
         this._outputDrawer.remove_all_transitions();
         this._outputDrawer.show();
@@ -3051,7 +3176,7 @@ export class Card extends Emitter {
         this._outputDrawer.ease({
             height: target,
             duration: DRAWER_MS,
-            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            mode: Clutter.AnimationMode.EASE_OUT_QUART,
             onComplete: this._outputDrawerOpenDoneFn,
         });
         this._outputDrawer.disconnectObject(this);
@@ -3063,7 +3188,8 @@ export class Card extends Emitter {
             return;
         this._outputOpen = false;
         const token = ++this._outputDrawerToken;
-        this._outputChevron.icon_name = 'pan-down-symbolic';
+        this._outputButton.remove_style_class_name('hippocrene-pill-open');
+        this._outputChevron.setExpanded(false, animate, CLOSE_MS);
         this._outputButton.remove_accessible_state(Atk.StateType.EXPANDED);
         this._outputDrawerCloseDoneFn ??= detachable(this, '_onOutputDrawerClosed');
         this._outputDrawer.remove_all_transitions();
@@ -3074,7 +3200,7 @@ export class Card extends Emitter {
             this._outputDrawer.ease({
                 height: 0,
                 duration: CLOSE_MS,
-                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                mode: Clutter.AnimationMode.EASE_OUT_QUART,
                 onComplete: this._outputDrawerCloseDoneFn,
             });
             return;
@@ -3108,7 +3234,11 @@ export class Card extends Emitter {
     }
 
     _makeOutputRow(output) {
-        const icon = new St.Icon({style_class: 'hippocrene-row-icon'});
+        const icon = new HairlineIcon({
+            kind: outputIconKind(output),
+            size: 18,
+            style_class: 'hippocrene-row-icon',
+        });
         const label = new St.Label({
             style_class: 'hippocrene-row-name',
             y_align: Clutter.ActorAlign.CENTER,
@@ -3117,10 +3247,10 @@ export class Card extends Emitter {
         });
         label.clutter_text.single_line_mode = true;
         label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        const check = new St.Icon({
-            icon_name: 'object-select-symbolic',
+        const check = new HairlineIcon({
+            kind: 'check',
+            size: 15,
             style_class: 'hippocrene-row-check',
-            y_align: Clutter.ActorAlign.CENTER,
             opacity: 0,
         });
         const button = new St.Button({
@@ -3195,7 +3325,8 @@ export class Card extends Emitter {
             this._closeLyricsDrawer(false);
         this._open = true;
         const token = ++this._drawerToken;
-        this._chevron.icon_name = 'pan-up-symbolic';
+        this._footer.add_style_class_name('hippocrene-pill-open');
+        this._chevron.setExpanded(true, animate, DRAWER_MS);
         this._footer.add_accessible_state(Atk.StateType.EXPANDED);
         const onMixer = detachable(this, '_onMixerChanged');
         this._mixerLink = [this._mixer, this._mixer.connect('changed', onMixer), onMixer];
@@ -3216,20 +3347,20 @@ export class Card extends Emitter {
         this._drawer.ease({
             height: target,
             duration: DRAWER_MS,
-            mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+            mode: Clutter.AnimationMode.EASE_OUT_QUART,
             onComplete: this._drawerOpenDoneFn,
         });
         this._drawer.disconnectObject(this);
         this._drawer.connectObject('notify::height', () => this._emitResized(), this);
         rows.forEach((row, i) => {
             row.actor.opacity = 0;
-            row.actor.translation_y = 8 * _scale();
+            row.actor.translation_y = 6 * _scale();
             row.actor.ease({
                 opacity: 255,
                 translation_y: 0,
-                delay: 60 + i * ROW_STAGGER_MS,
-                duration: 300,
-                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                delay: 25 + i * ROW_STAGGER_MS,
+                duration: 190,
+                mode: Clutter.AnimationMode.EASE_OUT_QUART,
             });
         });
     }
@@ -3244,7 +3375,8 @@ export class Card extends Emitter {
             this._mixerLink[0].disconnect(this._mixerLink[1]);
             this._mixerLink = null;
         }
-        this._chevron.icon_name = 'pan-down-symbolic';
+        this._footer.remove_style_class_name('hippocrene-pill-open');
+        this._chevron.setExpanded(false, animate, CLOSE_MS);
         this._footer.remove_accessible_state(Atk.StateType.EXPANDED);
         this._drawerCloseDoneFn ??= detachable(this, '_onDrawerClosed');
         this._drawer.remove_all_transitions();
@@ -3255,7 +3387,7 @@ export class Card extends Emitter {
             this._drawer.ease({
                 height: 0,
                 duration: CLOSE_MS,
-                mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+                mode: Clutter.AnimationMode.EASE_OUT_QUART,
                 onComplete: this._drawerCloseDoneFn,
             });
             return;
@@ -3307,10 +3439,10 @@ export class Card extends Emitter {
         });
         label.clutter_text.single_line_mode = true;
         label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-        const check = new St.Icon({
-            icon_name: 'object-select-symbolic',
+        const check = new HairlineIcon({
+            kind: 'check',
+            size: 15,
             style_class: 'hippocrene-row-check',
-            y_align: Clutter.ActorAlign.CENTER,
             opacity: 0,
         });
         const button = new St.Button({
@@ -3523,9 +3655,12 @@ export class Card extends Emitter {
         this._rows.clear();
         this._outputRows.clear();
         this._lyricsLines = [];
+        this._lyricsRows = [];
+        this._lyricsBars = [];
         this._lyricsRendered = null;
         this._lyricsOffsets = null;
         this._likeSparks = null;
+        this._accentRgb = null;
         this.disconnectAll();
         for (const prop of ['_root', '_head', '_info', '_coverBin', '_coverTilt', '_title', '_subtitle',
             '_appRow', '_appIcon', '_appName', '_appLink', '_appSystem', '_resolvedApp', '_likeWrap', '_like', '_sparkLayer',
@@ -3534,9 +3669,9 @@ export class Card extends Emitter {
             '_outputDrawer', '_outputDrawerBox',
             '_play', '_playRing', '_playRingRgb', '_shuffle', '_repeat', '_prev', '_back', '_forward',
             '_next', '_mute', '_volume', '_streamMute', '_streamVolume', '_footerSection', '_footerRow', '_footer',
-            '_footerLabel', '_chevron', '_queueToggle', '_queueLabel', '_queueChevron',
+            '_footerLabel', '_chevron', '_queueToggle', '_queueLabel', '_queueIcon', '_queueChevron',
             '_spotifyStatus', '_drawer', '_drawerBox', '_queueDrawer', '_queueScroll', '_queueBox',
-            '_lyrics', '_lineIndexAt', '_lyricsToggle', '_lyricsChevron', '_lyricsScroll',
+            '_lyrics', '_lineIndexAt', '_lyricsToggle', '_lyricsIcon', '_lyricsChevron', '_lyricsScroll',
             '_lyricsBox', '_lyricsDrawer', '_lyricsAdj',
             '_model', '_sources', '_mixer', '_spotify', '_HeartIcon'])
             this[prop] = null;

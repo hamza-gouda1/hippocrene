@@ -202,40 +202,53 @@
 .hippocrene-output {
     min-height: 28px;
     max-width: 260px;
-    padding: 0 10px;
-    border: 2px solid transparent;
+    padding: 0 11px;
+    border: 1px solid rgba(242, 236, 228, 0.12);
     border-radius: 14px;
-    background-color: rgba(0, 0, 0, 0.2);
+    background-color: rgba(12, 9, 9, 0.26);
+    box-shadow: inset 0 1px 0 rgba(255, 244, 236, 0.13);
     color: #dfe2e8;
+    transition-duration: 220ms;
 }
 
 .hippocrene-output-static {
-    background-color: rgba(0, 0, 0, 0.12);
+    background-color: rgba(12, 9, 9, 0.16);
+    border-color: rgba(242, 236, 228, 0.08);
+    box-shadow: inset 0 1px 0 rgba(255, 244, 236, 0.07);
 }
 
 .hippocrene-output:hover {
-    background-color: rgba(0, 0, 0, 0.34);
-    border-color: rgba(255, 255, 255, 0.16);
-    color: #f2f0f0;
+    background-color: rgba(12, 9, 9, 0.38);
+    border-color: rgba(242, 236, 228, 0.22);
+    box-shadow: inset 0 1px 0 rgba(255, 244, 236, 0.20);
+    color: #f2ece4;
+}
+
+.hippocrene-output.hippocrene-pill-open {
+    background-color: rgba(12, 9, 9, 0.42);
+    border-color: rgba(242, 236, 228, 0.24);
+    box-shadow: inset 0 1px 0 rgba(255, 244, 236, 0.22);
+    color: #f2ece4;
 }
 
 .hippocrene-output-static:hover {
-    background-color: rgba(0, 0, 0, 0.12);
-    border-color: transparent;
+    background-color: rgba(12, 9, 9, 0.16);
+    border-color: rgba(242, 236, 228, 0.08);
+    box-shadow: inset 0 1px 0 rgba(255, 244, 236, 0.07);
     color: #dfe2e8;
 }
 
 .hippocrene-output:focus {
-    border-color: #f2f0f0;
+    border-color: #f2ece4;
+    box-shadow: inset 0 0 0 1px #f2ece4;
 }
 
 .hippocrene-output-content {
-    spacing: 6px;
+    spacing: 7px;
 }
 
 .hippocrene-output-icon,
 .hippocrene-output-chevron {
-    icon-size: 14px;
     color: #dfe2e8;
 }
 
@@ -248,25 +261,40 @@
 .hippocrene-footer {
     min-height: 40px;
     padding: 0 14px;
-    border: 2px solid transparent;
-    border-radius: 20px;
-    background-color: rgba(0, 0, 0, 0.22);
-    color: #f2f0f0;
+    border: 1px solid rgba(242, 236, 228, 0.12);
+    border-radius: 16px;
+    background-color: rgba(12, 9, 9, 0.28);
+    box-shadow: inset 0 1px 0 rgba(255, 244, 236, 0.13);
+    color: #f2ece4;
+    transition-duration: 220ms;
 }
 
 .hippocrene-footer:hover {
-    background-color: rgba(0, 0, 0, 0.34);
-    border-color: rgba(255, 255, 255, 0.16);
+    background-color: rgba(12, 9, 9, 0.40);
+    border-color: rgba(242, 236, 228, 0.22);
+    box-shadow: inset 0 1px 0 rgba(255, 244, 236, 0.20);
+}
+
+.hippocrene-footer.hippocrene-pill-open {
+    background-color: rgba(12, 9, 9, 0.44);
+    border-color: rgba(242, 236, 228, 0.24);
+    box-shadow: inset 0 1px 0 rgba(255, 244, 236, 0.22);
 }
 
 .hippocrene-footer:focus {
-    border-color: #f2f0f0;
+    border-color: #f2ece4;
+    box-shadow: inset 0 0 0 1px #f2ece4;
+}
+
+.hippocrene-pill-icon,
+.hippocrene-pill-chevron {
+    color: #f2ece4;
 }
 
 .hippocrene-footer-label {
     font-size: 14px;
     font-weight: 600;
-    color: #f2f0f0;
+    color: #f2ece4;
 }
 
 .hippocrene-spotify-status {
@@ -283,14 +311,29 @@
 
 .hippocrene-queue-list {
     spacing: 4px;
+    padding-right: 12px;
+}
+
+.hippocrene-queue-list:rtl {
+    padding-right: 0;
+    padding-left: 12px;
 }
 
 .hippocrene-queue-row {
     spacing: 10px;
     min-height: 36px;
-    padding: 3px 10px 3px 3px;
+    padding: 4px 10px 4px 4px;
+    border: 1px solid rgba(242, 236, 228, 0.07);
     border-radius: 12px;
-    background-color: rgba(0, 0, 0, 0.22);
+    background-color: rgba(12, 9, 9, 0.22);
+    box-shadow: inset 0 1px 0 rgba(255, 244, 236, 0.08);
+    transition-duration: 180ms;
+}
+
+.hippocrene-queue-row:hover {
+    background-color: rgba(242, 236, 228, 0.11);
+    border-color: rgba(242, 236, 228, 0.18);
+    box-shadow: inset 0 1px 0 rgba(255, 244, 236, 0.16);
 }
 
 .hippocrene-queue-cover {
@@ -303,18 +346,18 @@
 .hippocrene-queue-index {
     font-size: 12px;
     font-feature-settings: "tnum";
-    color: #f2f0f0;
+    color: #f2ece4;
 }
 
 .hippocrene-queue-title {
     font-size: 13px;
     font-weight: 600;
-    color: #f2f0f0;
+    color: #f2ece4;
 }
 
 .hippocrene-queue-sub {
     font-size: 12px;
-    color: #f2f0f0;
+    color: rgba(242, 236, 228, 0.78);
 }
 
 .hippocrene-text-rtl {
@@ -330,23 +373,54 @@
 .hippocrene-lyrics-scroll {
     margin-top: 14px;
     max-height: 210px;
+    background-color: rgba(10, 8, 8, 0.20);
+    border: 1px solid rgba(242, 236, 228, 0.08);
+    border-radius: 14px;
+    box-shadow: inset 0 1px 0 rgba(255, 244, 236, 0.06);
 }
 
 .hippocrene-lyrics-list {
-    padding: 4px 0;
+    padding: 6px 14px 6px 6px;
+}
+
+.hippocrene-lyrics-list:rtl {
+    padding: 6px 6px 6px 14px;
+}
+
+.hippocrene-lyrics-row {
+    padding: 0 6px;
+    border-radius: 10px;
+}
+
+.hippocrene-lyrics-row-current {
+    background-color: rgba(242, 236, 228, 0.07);
+}
+
+.hippocrene-lyrics-bar {
+    width: 3px;
+    border-radius: 2px;
+    margin: 6px 10px 6px 0;
+}
+
+.hippocrene-lyrics-bar-rtl {
+    margin: 7px 0 7px 12px;
 }
 
 .hippocrene-lyrics-line {
-    padding: 4px 10px;
+    padding: 5px 2px;
     font-size: 15px;
     font-weight: 600;
-    color: rgba(242, 240, 240, 0.55);
+    color: rgba(242, 236, 228, 0.58);
+}
+
+.hippocrene-lyrics-line.hippocrene-text-rtl {
+    padding: 6px 2px;
 }
 
 .hippocrene-lyrics-current {
-    font-size: 17px;
+    font-size: 16px;
     font-weight: 700;
-    color: #f2f0f0;
+    color: #f6f2ea;
 }
 
 .hippocrene-lyrics-gap {
@@ -364,21 +438,25 @@
     min-height: 28px;
     margin: 0 10px 8px 10px;
     padding: 0 14px;
-    border: 2px solid transparent;
+    border: 1px solid rgba(242, 236, 228, 0.14);
     border-radius: 14px;
-    background-color: rgba(0, 0, 0, 0.22);
+    background-color: rgba(12, 9, 9, 0.28);
+    box-shadow: inset 0 1px 0 rgba(255, 244, 236, 0.13);
     font-size: 13px;
     font-weight: 600;
-    color: #f2f0f0;
+    color: #f2ece4;
+    transition-duration: 220ms;
 }
 
 .hippocrene-lyrics-retry:hover {
-    background-color: rgba(0, 0, 0, 0.34);
-    border-color: rgba(255, 255, 255, 0.16);
+    background-color: rgba(12, 9, 9, 0.42);
+    border-color: rgba(242, 236, 228, 0.24);
+    box-shadow: inset 0 1px 0 rgba(255, 244, 236, 0.20);
 }
 
 .hippocrene-lyrics-retry:focus {
-    border-color: #f2f0f0;
+    border-color: #f2ece4;
+    box-shadow: inset 0 0 0 1px #f2ece4;
 }
 
 .hippocrene-drawer {
@@ -393,23 +471,27 @@
 .hippocrene-row-button {
     min-height: 40px;
     padding: 0 10px;
-    border: 2px solid transparent;
+    border: 1px solid transparent;
     border-radius: 14px;
-    color: #f2f0f0;
+    color: #f2ece4;
+    transition-duration: 220ms;
 }
 
 .hippocrene-row-button:hover {
-    background-color: rgba(0, 0, 0, 0.24);
-    border-color: rgba(255, 255, 255, 0.14);
+    background-color: rgba(12, 9, 9, 0.26);
+    border-color: rgba(242, 236, 228, 0.16);
+    box-shadow: inset 0 1px 0 rgba(255, 244, 236, 0.12);
 }
 
 .hippocrene-row-button:focus {
-    border-color: #f2f0f0;
+    border-color: #f2ece4;
+    box-shadow: inset 0 0 0 1px #f2ece4;
 }
 
 .hippocrene-row-button:checked {
-    background-color: rgba(0, 0, 0, 0.34);
-    border-color: rgba(255, 255, 255, 0.22);
+    background-color: rgba(12, 9, 9, 0.36);
+    border-color: rgba(242, 236, 228, 0.22);
+    box-shadow: inset 0 1px 0 rgba(255, 244, 236, 0.14);
 }
 
 .hippocrene-row-content {
@@ -418,12 +500,12 @@
 
 .hippocrene-row-icon {
     icon-size: 20px;
-    color: #f2f0f0;
+    color: #f2ece4;
 }
 
 .hippocrene-row-name {
     font-size: 14px;
-    color: #f2f0f0;
+    color: #f2ece4;
 }
 
 .hippocrene-row-button:checked .hippocrene-row-name {
@@ -431,8 +513,194 @@
 }
 
 .hippocrene-row-check {
-    icon-size: 16px;
-    color: #f2f0f0;
+    color: #f2ece4;
+}
+
+.hippocrene-card StScrollView StScrollBar {
+    min-width: 8px;
+}
+
+.hippocrene-card StScrollView StScrollBar StButton#vhandle {
+    background-color: rgba(242, 236, 228, 0.34);
+    border: 2px solid transparent;
+    border-radius: 99px;
+}
+
+.hippocrene-card StScrollView StScrollBar StButton#vhandle:hover {
+    background-color: rgba(242, 236, 228, 0.55);
+}
+
+/* Morning / light-shell parity (Merlot-Day & prefer-light). */
+
+.hippocrene-card.hippocrene-light .hippocrene-app-icon,
+.hippocrene-card.hippocrene-light .hippocrene-app-name,
+.hippocrene-card.hippocrene-light .hippocrene-app-link,
+.hippocrene-card.hippocrene-light .hippocrene-subtitle,
+.hippocrene-card.hippocrene-light .hippocrene-skip-label,
+.hippocrene-card.hippocrene-light .hippocrene-spotify-status,
+.hippocrene-card.hippocrene-light .hippocrene-queue-sub {
+    color: #4a3d38;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-time,
+.hippocrene-card.hippocrene-light .hippocrene-queue-empty,
+.hippocrene-card.hippocrene-light .hippocrene-lyrics-empty {
+    color: #5c4e47;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-quiet,
+.hippocrene-card.hippocrene-light .hippocrene-output-icon,
+.hippocrene-card.hippocrene-light .hippocrene-output-chevron,
+.hippocrene-card.hippocrene-light .hippocrene-output-label {
+    color: #2b1a1e;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-title,
+.hippocrene-card.hippocrene-light .hippocrene-pill-icon,
+.hippocrene-card.hippocrene-light .hippocrene-pill-chevron,
+.hippocrene-card.hippocrene-light .hippocrene-footer-label,
+.hippocrene-card.hippocrene-light .hippocrene-queue-index,
+.hippocrene-card.hippocrene-light .hippocrene-queue-title,
+.hippocrene-card.hippocrene-light .hippocrene-lyrics-current,
+.hippocrene-card.hippocrene-light .hippocrene-row-button,
+.hippocrene-card.hippocrene-light .hippocrene-row-icon,
+.hippocrene-card.hippocrene-light .hippocrene-row-name,
+.hippocrene-card.hippocrene-light .hippocrene-row-check {
+    color: #1a1513;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-app-link:hover,
+.hippocrene-card.hippocrene-light .hippocrene-row-button:hover {
+    background-color: rgba(43, 26, 30, 0.08);
+    border-color: rgba(43, 26, 30, 0.16);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.70);
+    color: #1a1513;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-button:hover,
+.hippocrene-card.hippocrene-light .hippocrene-slider:focus {
+    background-color: rgba(43, 26, 30, 0.08);
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-button:active {
+    background-color: rgba(43, 26, 30, 0.14);
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-app-link:focus,
+.hippocrene-card.hippocrene-light .hippocrene-button:focus,
+.hippocrene-card.hippocrene-light .hippocrene-play:focus {
+    border-color: #1a1513;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-seekbar:focus {
+    border-color: rgba(26, 21, 19, 0.55);
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-play,
+.hippocrene-card.hippocrene-light .hippocrene-play .hippocrene-icon,
+.hippocrene-card.hippocrene-light .hippocrene-play-icon {
+    color: #fff7f2;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-play:hover {
+    box-shadow: inset 0 0 0 40px rgba(255, 255, 255, 0.12);
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-slider {
+    color: #2b1a1e;
+    -barlevel-background-color: rgba(43, 26, 30, 0.20);
+    -barlevel-active-background-color: #2b1a1e;
+    -barlevel-overdrive-color: #7a1f2b;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-output,
+.hippocrene-card.hippocrene-light .hippocrene-footer,
+.hippocrene-card.hippocrene-light .hippocrene-lyrics-retry {
+    background-color: rgba(43, 26, 30, 0.075);
+    border-color: rgba(43, 26, 30, 0.14);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+    color: #1a1513;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-output {
+    color: #2b1a1e;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-output-static,
+.hippocrene-card.hippocrene-light .hippocrene-output-static:hover {
+    background-color: rgba(43, 26, 30, 0.045);
+    border-color: rgba(43, 26, 30, 0.10);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+    color: #4a3d38;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-output:hover,
+.hippocrene-card.hippocrene-light .hippocrene-footer:hover,
+.hippocrene-card.hippocrene-light .hippocrene-lyrics-retry:hover {
+    background-color: rgba(43, 26, 30, 0.125);
+    border-color: rgba(43, 26, 30, 0.22);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.80);
+    color: #1a1513;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-output.hippocrene-pill-open,
+.hippocrene-card.hippocrene-light .hippocrene-footer.hippocrene-pill-open {
+    background-color: rgba(43, 26, 30, 0.145);
+    border-color: rgba(43, 26, 30, 0.25);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82);
+    color: #1a1513;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-output:focus,
+.hippocrene-card.hippocrene-light .hippocrene-footer:focus,
+.hippocrene-card.hippocrene-light .hippocrene-lyrics-retry:focus,
+.hippocrene-card.hippocrene-light .hippocrene-row-button:focus {
+    border-color: #1a1513;
+    box-shadow: inset 0 0 0 1px #1a1513;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-queue-row {
+    background-color: rgba(43, 26, 30, 0.065);
+    border-color: rgba(43, 26, 30, 0.10);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-queue-row:hover {
+    background-color: rgba(43, 26, 30, 0.125);
+    border-color: rgba(43, 26, 30, 0.20);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82);
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-queue-cover {
+    background-color: rgba(43, 26, 30, 0.09);
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-lyrics-scroll {
+    background-color: rgba(252, 249, 244, 0.46);
+    border-color: rgba(43, 26, 30, 0.12);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-lyrics-row-current {
+    background-color: rgba(43, 26, 30, 0.065);
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-lyrics-line {
+    color: #5a4a44;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-row-button:checked {
+    background-color: rgba(43, 26, 30, 0.125);
+    border-color: rgba(43, 26, 30, 0.22);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.76);
+}
+
+.hippocrene-card.hippocrene-light StScrollView StScrollBar StButton#vhandle {
+    background-color: rgba(43, 26, 30, 0.32);
+}
+
+.hippocrene-card.hippocrene-light StScrollView StScrollBar StButton#vhandle:hover {
+    background-color: rgba(43, 26, 30, 0.52);
 }
 
 /* The joined notch. The liquid is the background, so a theme's own capsule
@@ -474,6 +742,27 @@
     color: #f2f0f0 !important;
 }
 
+#panel .hippocrene-notch-button.hippocrene-light,
+#panel .hippocrene-notch-button.hippocrene-light:hover,
+#panel .hippocrene-notch-button.hippocrene-light:active,
+#panel .hippocrene-notch-button.hippocrene-light:checked,
+#panel .hippocrene-notch-button.hippocrene-light:focus,
+#panel .panel-button.hippocrene-notch-button.hippocrene-light,
+#panel .panel-button.hippocrene-notch-button.hippocrene-light:hover,
+#panel .panel-button.hippocrene-notch-button.hippocrene-light:active,
+#panel .panel-button.hippocrene-notch-button.hippocrene-light:checked,
+#panel .panel-button.hippocrene-notch-button.hippocrene-light:focus,
+#panel:overview .panel-button.hippocrene-notch-button.hippocrene-light,
+#panel:overview .panel-button.hippocrene-notch-button.hippocrene-light:hover,
+#panel:overview .panel-button.hippocrene-notch-button.hippocrene-light:active,
+#panel:overview .panel-button.hippocrene-notch-button.hippocrene-light:checked,
+#panel:overview .panel-button.hippocrene-notch-button.hippocrene-light:focus,
+#panel .hippocrene-joined.hippocrene-light .panel-button,
+#panel .hippocrene-joined.hippocrene-light .panel-button.clock-display,
+#panel .hippocrene-joined.hippocrene-light .panel-button.clock-display .clock {
+    color: #2b1a1e !important;
+}
+
 .hippocrene-pill {
     spacing: 9px;
 }
@@ -496,6 +785,10 @@
     height: 14px;
     border-radius: 2px;
     background-color: #f2f0f0;
+}
+
+.hippocrene-notch-button.hippocrene-light .hippocrene-bar {
+    background-color: #2b1a1e;
 }
 
 /* Opaque, or the previous cover would show through until it is removed. */

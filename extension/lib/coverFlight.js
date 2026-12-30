@@ -68,6 +68,7 @@ export class CoverFlight {
         this._startUs = 0;
         this._durationMs = 560;
         this._gain = 1;
+        this._light = false;
         this._pixbuf = null;
         this._onEnd = null;
         this._guardTimer = 0;
@@ -105,6 +106,7 @@ export class CoverFlight {
         pixbuf = null,
         texture = null,
         gain = 1,
+        light = false,
         durationMs = 560,
         onEnd = null,
     }) {
@@ -143,6 +145,7 @@ export class CoverFlight {
         this._durationMs = Math.max(1, durationMs);
         this._startUs = nowUs;
         this._onEnd = onEnd;
+        this._light = Boolean(light);
         this._active = true;
 
         if (!this._actor) {
@@ -335,7 +338,10 @@ export class CoverFlight {
             const ir = Math.round(radius);
             if (ir !== this._lastEmptyRadius) {
                 this._lastEmptyRadius = ir;
-                this._empty.style = `border-radius: ${ir}px;`;
+                const colors = this._light
+                    ? 'background-color: #e6ddd0; color: #5c4e47;'
+                    : 'background-color: #262b36; color: #dfe2e8;';
+                this._empty.style = `${colors} border-radius: ${ir}px;`;
             }
         }
         return true;

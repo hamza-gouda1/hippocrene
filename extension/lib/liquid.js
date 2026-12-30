@@ -11,7 +11,7 @@ import {
     FramePacer, pourStream, SpringRect, WAVE_COUNT, Waves, approach, clamp,
     closeMergeFactor, foldTime, needsFastPacing, shouldSkipDrop,
 } from './motionLogic.js';
-import {DECLARATIONS, FRAGMENT} from './shaders.js';
+import {DECLARATIONS, FRAGMENT, LIGHT_DECLARATIONS, LIGHT_FRAGMENT} from './shaders.js';
 import {DEFAULT_PALETTE} from './palette.js';
 
 const OPEN_FPS = 60;
@@ -50,36 +50,48 @@ const UNIFORM_NAMES = [
     ...WAVE_UNIFORM_NAMES,
 ];
 
-let _basePipeline = null;
 let _dummyTex = null;
-let _uniformLocs = null;
+let _darkBasePipeline = null;
+let _darkUniformLocs = null;
+let _lightBasePipeline = null;
+let _lightUniformLocs = null;
 
-function ensurePipeline() {
-    if (_basePipeline)
+function ensurePipeline(light = false) {
+    if (light ? _lightBasePipeline : _darkBasePipeline)
         return;
     const ctx = Clutter.get_default_backend().get_cogl_context();
-    const tex = Cogl.Texture2D.new_from_data(ctx, 1, 1,
-        Cogl.PixelFormat.RGBA_8888_PRE, 4, new Uint8Array([255, 255, 255, 255]));
+    if (!_dummyTex) {
+        _dummyTex = Cogl.Texture2D.new_from_data(ctx, 1, 1,
+            Cogl.PixelFormat.RGBA_8888_PRE, 4, new Uint8Array([255, 255, 255, 255]));
+    }
     const base = Cogl.Pipeline.new(ctx);
-    base.set_layer_texture(0, tex);
+    base.set_layer_texture(0, _dummyTex);
     base.set_blend('RGBA = ADD(SRC_COLOR, DST_COLOR*(1-SRC_COLOR[A]))');
-    const fs = Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT, DECLARATIONS, null);
-    fs.set_replace(FRAGMENT);
+    const fs = Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT,
+        light ? LIGHT_DECLARATIONS : DECLARATIONS, null);
+    fs.set_replace(light ? LIGHT_FRAGMENT : FRAGMENT);
     base.add_snippet(fs);
 
-    _uniformLocs = Object.create(null);
+    const locs = Object.create(null);
     for (const name of UNIFORM_NAMES)
-        _uniformLocs[name] = base.get_uniform_location(name);
-    _dummyTex = tex;
-    _basePipeline = base;
+        locs[name] = base.get_uniform_location(name);
+    if (light) {
+        _lightBasePipeline = base;
+        _lightUniformLocs = locs;
+    } else {
+        _darkBasePipeline = base;
+        _darkUniformLocs = locs;
+    }
 }
 
 const LiquidEffect = GObject.registerClass(
 class HippocreneLiquidEffect extends Clutter.Effect {
-    _init() {
+    _init(light = false) {
         super._init();
-        ensurePipeline();
-        this._pipeline = _basePipeline.copy();
+        this._light = Boolean(light);
+        ensurePipeline(this._light);
+        this._pipeline = (this._light ? _lightBasePipeline : _darkBasePipeline).copy();
+        this._locs = this._light ? _lightUniformLocs : _darkUniformLocs;
         this._originX = 0;
         this._originY = 0;
         this._bodyX = 0;
@@ -88,10 +100,21 @@ class HippocreneLiquidEffect extends Clutter.Effect {
         this._waveData = null;
     }
 
+    setLight(light) {
+        const next = Boolean(light);
+        if (next === this._light && this._pipeline)
+            return false;
+        this._light = next;
+        ensurePipeline(next);
+        this._pipeline = (next ? _lightBasePipeline : _darkBasePipeline).copy();
+        this._locs = next ? _lightUniformLocs : _darkUniformLocs;
+        return true;
+    }
+
     setScalar(name, value) {
-        if (!this._pipeline)
+        if (!this._pipeline || !this._locs)
             return;
-        const loc = _uniformLocs[name];
+        const loc = this._locs[name];
         if (loc >= 0)
             this._pipeline.set_uniform_1f(loc, value);
     }
@@ -107,6 +130,7 @@ class HippocreneLiquidEffect extends Clutter.Effect {
 
     release() {
         this._pipeline = null;
+        this._locs = null;
         this._waveData = null;
     }
 
@@ -190,6 +214,7 @@ export class Liquid {
         this._closeTargetW = SEED_SIZE;
         this._tucked = false;
         this._gain = 0;
+        this._light = false;
         this._playing = false;
         this._calm = false;
         this._paceState = {isOpen: false, pouring: false, bodySettled: true, wavesActive: false, notchActive: false};
@@ -357,6 +382,17 @@ export class Liquid {
             return;
         this._calm = calm;
         this._wake();
+    }
+
+    setLight(light) {
+        if (!this.actor)
+            return;
+        const next = Boolean(light);
+        if (next === this._light)
+            return;
+        this._light = next;
+        this._effect?.setLight(next);
+        this._draw();
     }
 
     destroy() {
