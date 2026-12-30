@@ -312,6 +312,26 @@ export default async function ({wait, shot}) {
         expect(line.get_text_direction() === Clutter.TextDirection.RTL &&
             line.clutter_text.line_alignment === Pango.Alignment.RIGHT,
         'active Arabic line is RTL and right-aligned');
+        const inactiveLine = card._lyricsLines[0];
+        if (line && inactiveLine) {
+            const ac = line.get_theme_node().get_foreground_color();
+            const ic = inactiveLine.get_theme_node().get_foreground_color();
+            const activeLum = _lum([ac.red, ac.green, ac.blue]);
+            const inactiveLum = _lum([ic.red, ic.green, ic.blue]);
+            result.lyricsInk = {
+                active: [ac.red, ac.green, ac.blue],
+                inactive: [ic.red, ic.green, ic.blue],
+                activeLum: Math.round(activeLum * 1000) / 1000,
+                inactiveLum: Math.round(inactiveLum * 1000) / 1000,
+            };
+            if (wantLight) {
+                expect(activeLum < 0.03 && activeLum < inactiveLum,
+                    `Morning active lyric ink (#${ac.red.toString(16)}${ac.green.toString(16)}${ac.blue.toString(16)}) beats inactive (${result.lyricsInk.activeLum} vs ${result.lyricsInk.inactiveLum})`);
+            } else {
+                expect(activeLum > 0.80 && activeLum > inactiveLum,
+                    `dark active lyric ink brighter than inactive (${result.lyricsInk.activeLum} vs ${result.lyricsInk.inactiveLum})`);
+            }
+        }
         if (row && line && bar) {
             const [rx, ry] = row.get_transformed_position();
             const [rw, rh] = row.get_transformed_size();

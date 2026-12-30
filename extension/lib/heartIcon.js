@@ -73,38 +73,39 @@ export class HeartIcon {
         if (this._gone)
             return;
         const cr = area.get_context();
-        const [width, height] = area.get_surface_size();
-        if (width <= 0 || height <= 0) {
-            cr.$dispose();
-            return;
-        }
-        cr.scale(width / 24, height / 24);
-        this._traceHeart(cr);
-        if (this._liked) {
-            const [r, g, b] = this._rgb;
-            cr.setSourceRGBA(r, g, b, 1);
-            cr.fillPreserve();
-            cr.setLineWidth(1.4);
-            cr.setLineJoin(Cairo.LineJoin.ROUND);
-            cr.stroke();
-        } else {
-            const color = area.get_theme_node().get_foreground_color();
-            if (color.alpha > 0) {
-                cr.setSourceRGBA(
-                    color.red / 255,
-                    color.green / 255,
-                    color.blue / 255,
-                    (color.alpha / 255) * 0.92
-                );
+        try {
+            const [width, height] = area.get_surface_size();
+            if (width <= 0 || height <= 0)
+                return;
+            cr.scale(width / 24, height / 24);
+            this._traceHeart(cr);
+            if (this._liked) {
+                const [r, g, b] = this._rgb;
+                cr.setSourceRGBA(r, g, b, 1);
+                cr.fillPreserve();
+                cr.setLineWidth(1.4);
+                cr.setLineJoin(Cairo.LineJoin.ROUND);
+                cr.stroke();
             } else {
-                cr.setSourceRGBA(223 / 255, 226 / 255, 232 / 255, 0.92);
+                const color = area.get_theme_node().get_foreground_color();
+                if (color.alpha > 0) {
+                    cr.setSourceRGBA(
+                        color.red / 255,
+                        color.green / 255,
+                        color.blue / 255,
+                        (color.alpha / 255) * 0.92
+                    );
+                } else {
+                    cr.setSourceRGBA(223 / 255, 226 / 255, 232 / 255, 0.92);
+                }
+                cr.setLineWidth(1.88);
+                cr.setLineJoin(Cairo.LineJoin.ROUND);
+                cr.setLineCap(Cairo.LineCap.ROUND);
+                cr.stroke();
             }
-            cr.setLineWidth(1.88);
-            cr.setLineJoin(Cairo.LineJoin.ROUND);
-            cr.setLineCap(Cairo.LineCap.ROUND);
-            cr.stroke();
+        } finally {
+            cr.$dispose();
         }
-        cr.$dispose();
     }
 
     destroy() {

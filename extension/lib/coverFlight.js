@@ -145,7 +145,10 @@ export class CoverFlight {
         this._durationMs = Math.max(1, durationMs);
         this._startUs = nowUs;
         this._onEnd = onEnd;
-        this._light = Boolean(light);
+        const nextLight = Boolean(light);
+        if (nextLight !== this._light)
+            this._lastEmptyRadius = -1;
+        this._light = nextLight;
         this._active = true;
 
         if (!this._actor) {
