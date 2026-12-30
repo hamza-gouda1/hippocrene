@@ -2,7 +2,11 @@
 // Copyright (C) 2026 Hamza Gouda
 
 import System from 'system';
-import {extractPalette, contrast, DEFAULT_PALETTE} from '../extension/lib/palette.js';
+import {
+    extractPalette, contrast, DEFAULT_PALETTE,
+    LIGHT_BACKGROUND, LIGHT_GLYPH, LIGHT_NEUTRAL_ACCENT,
+    accentForTheme, radialPaletteForTheme,
+} from '../extension/lib/palette.js';
 
 const BG = [0x17 / 255, 0x1a / 255, 0x21 / 255];
 let failures = 0;
@@ -216,7 +220,48 @@ for (let n = 0; n < 500; n++) {
     const isDefault = JSON.stringify(a) === JSON.stringify(DEFAULT_PALETTE);
     check(isDefault || contrast(a[0], BG) >= 4.5, `random ${n} contrast`);
     check(contrast(a[0], BG) >= 4.5, `random ${n} contrast (any)`);
+    const la = accentForTheme(a, true);
+    check(valid([la, la, la]), `random ${n} light accent valid`);
+    check(contrast(la, LIGHT_BACKGROUND) >= 4.5, `random ${n} light accent vs parchment`);
+    check(contrast(la, LIGHT_GLYPH) >= 4.5, `random ${n} light accent vs ivory glyph`);
 }
+
+// accentForTheme & radialPaletteForTheme
+check(JSON.stringify(accentForTheme(red, false)) === JSON.stringify(red[0]),
+    'dark accent returns primary verbatim');
+check(accentForTheme(red, false) !== red[0], 'dark accent returns a copy');
+check(JSON.stringify(accentForTheme(null, false)) === JSON.stringify(DEFAULT_PALETTE[0]),
+    'dark accent null falls back to default');
+
+for (const [name, rgb] of [['white', [255, 255, 255]], ['black', [0, 0, 0]], ['grey', [128, 128, 128]]]) {
+    const p = extractPalette(solid(64, 64, rgb));
+    const la = accentForTheme(p, true);
+    check(JSON.stringify(la) === JSON.stringify(LIGHT_NEUTRAL_ACCENT),
+        `${name} cover uses Morning burgundy in light mode`);
+    check(contrast(la, LIGHT_BACKGROUND) >= 4.5 && contrast(la, LIGHT_GLYPH) >= 4.5,
+        `${name} Morning burgundy meets 4.5:1 on both parchment and ivory`);
+}
+
+for (const [name, rgb] of [
+    ['red', [200, 30, 30]],
+    ['blue', [30, 80, 220]],
+    ['green', [30, 190, 80]],
+    ['yellow', [245, 210, 60]],
+    ['pale-cream', [250, 240, 210]],
+    ['orange', [240, 120, 40]],
+]) {
+    const p = extractPalette(solid(64, 64, rgb));
+    const la = accentForTheme(p, true);
+    check(contrast(la, LIGHT_BACKGROUND) >= 4.5, `${name} light accent >= 4.5:1 vs parchment`);
+    check(contrast(la, LIGHT_GLYPH) >= 4.5, `${name} light accent >= 4.5:1 vs ivory glyph`);
+    const rp = radialPaletteForTheme(p, true);
+    check(rp.length === 3 && contrast(rp[0], LIGHT_BACKGROUND) >= 4.5 &&
+        contrast(rp[2], LIGHT_BACKGROUND) >= 4.5,
+    `${name} light radial palette readable on parchment`);
+}
+const vividBlue = extractPalette(solid(64, 64, [30, 80, 220]));
+const lightBlue = accentForTheme(vividBlue, true);
+check(hueDist(lightBlue, vividBlue[0]) < 30, 'light mode preserves cover hue');
 
 print(`palette: ${checks - failures}/${checks} checks passed`);
 if (failures > 0)

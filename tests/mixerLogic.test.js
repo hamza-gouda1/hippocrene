@@ -3,7 +3,7 @@
 
 import {test, eq, run, loadLib} from './support/kit.js';
 
-const {formatOutputLabel, outputIconCandidates} = await loadLib('mixerLogic.js');
+const {formatOutputLabel, outputIconCandidates, outputIconKind} = await loadLib('mixerLogic.js');
 
 test('formatOutputLabel builds compact chip labels and disambiguated picker labels', () => {
     eq(formatOutputLabel({description: 'soundcore P40i', origin: ''}), {
@@ -53,6 +53,19 @@ test('outputIconCandidates orders symbolic icons with speaker fallback', () => {
     eq(hdmi, ['video-display-symbolic', 'audio-card-symbolic', 'audio-speakers-symbolic']);
 
     eq(outputIconCandidates({}), ['audio-speakers-symbolic']);
+});
+
+test('outputIconKind maps device metadata to hairline icon kinds', () => {
+    eq(outputIconKind({iconName: 'audio-headset-bluetooth', formFactor: 'headset'}), 'headset');
+    eq(outputIconKind({iconName: 'audio-card', portName: 'handsfree-output'}), 'headset');
+    eq(outputIconKind({iconName: 'audio-headphones-symbolic'}), 'headphones');
+    eq(outputIconKind({formFactor: 'headphone'}), 'headphones');
+    eq(outputIconKind({portName: 'hdmi-output-0'}), 'display');
+    eq(outputIconKind({iconName: 'video-display'}), 'display');
+    eq(outputIconKind({formFactor: 'tv'}), 'display');
+    eq(outputIconKind({iconName: 'audio-speakers', formFactor: 'internal'}), 'speaker');
+    eq(outputIconKind({}), 'speaker');
+    eq(outputIconKind(), 'speaker');
 });
 
 await run('mixerLogic');
