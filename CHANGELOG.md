@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-30
+
+### Added
+- **Morning (`Merlot-Day`) light-theme parity (`extension/lib/themeLogic.js`, `extension/lib/shaders.js`, `extension/lib/liquid.js`, `extension/lib/notch.js`, `extension/stylesheet.css`)**: Added panel-foreground luminance and color-scheme theme detection with full light-mode shader, border, scrim, and active lyric ink parity (`#1a1513` active over `#5a4a44` inactive on parchment).
+- **Theme & parity QA coverage (`tests/themeLogic.test.js`, `tools/qa/harness/scenes/light-parity.js`)**: Added unit tests for theme detection and contrast sweeps plus a headless GNOME Shell light-parity scene.
+
+### Changed
+- **Control pills, hairline icons & flush RTL lyrics (`extension/lib/hairlineIcon.js`, `extension/lib/card.js`, `extension/stylesheet.css`)**: Refined control pills, added `1.55px` Cairo hairline icons, aligned RTL Arabic synced-lyric progress bars flush to the text direction, and locked static chip hover states in both dark and Morning themes.
+
 ## [0.1.8] - 2026-12-25
 
 ### Fixed
@@ -104,7 +113,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Optional Spotify integration (`SpotifyHost`, `spotifyAuth.js`, `spotifyClient.js`, `spotifySecret.js`): Like button with spark burst and collapsed-by-default `"Up next"` queue drawer using PKCE with loopback callback (`http://127.0.0.1/callback`), async Secret Service (`libsecret`) token storage, and zero loaded modules or background activity when signed out.
 - User-local installer (`install.sh`), uninstaller (`uninstall.sh`), repeatable allowlisted zip packager (`tools/package.sh`), repository hygiene check (`tools/check-repo.sh`), unit tests (`tests/run.sh`), Preferences Broadway smoke test (`tools/qa/test-prefs.sh`), packaging tests (`tests/test-install.sh`), headless GNOME Shell QA harness (`tools/qa/run.sh`), translation template (`po/hippocrene.pot`), and Arabic translation (`po/ar.po`).
 
-[Unreleased]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.8...HEAD
+[Unreleased]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.9...HEAD
+[0.1.9]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/hamza-gouda1/hippocrene/compare/v0.1.5...v0.1.6
