@@ -134,15 +134,85 @@ app.connect('activate', () => {
             check(!h.clearButton.sensitive && !h.conflictRow.visible,
                 'clear button disables and hides conflict row after clear');
 
-            // 6. Shortcut dialog opens modally and closes cleanly
+            // 6. GTK4 focus-visible hygiene: structural containers & non-activatable rows
+            check(window.has_css_class('hippocrene-prefs'),
+                'preferences window has hippocrene-prefs scope class');
+            let scrolledCount = 0;
+            let listBoxCount = 0;
+            const checkContainers = widget => {
+                if (widget instanceof Gtk.ScrolledWindow) {
+                    scrolledCount++;
+                    check(!widget.focusable && widget.can_focus,
+                        'ScrolledWindow is non-focusable while preserving can_focus');
+                }
+                if (widget instanceof Gtk.ListBox) {
+                    listBoxCount++;
+                    check(!widget.focusable && widget.can_focus,
+                        'ListBox is non-focusable while preserving can_focus');
+                }
+                for (let c = widget.get_first_child?.(); c; c = c.get_next_sibling?.())
+                    checkContainers(c);
+            };
+            checkContainers(h.page);
+            check(scrolledCount >= 1 && listBoxCount >= 5,
+                `found structural containers (scrolled=${scrolledCount}, listBox=${listBoxCount})`);
+            for (const [name, row] of [
+                ['conflictRow', h.conflictRow],
+                ['helperNoticeRow', h.helperNoticeRow],
+                ['spotifyRedirectRow', h.spotifyRedirectRow],
+                ['spotifyStatusRow', h.spotifyStatusRow],
+            ]) {
+                check(!row.focusable && row.can_focus,
+                    `non-activatable ${name} is non-focusable while keeping can_focus`);
+            }
+            for (const [name, ctrl] of [
+                ['motionRow', h.motionRow],
+                ['widthRow', h.widthRow],
+                ['shortcutRow', h.shortcutRow],
+                ['recordButton', h.recordButton],
+                ['clearButton', h.clearButton],
+                ['hideMediaRow', h.hideMediaRow],
+                ['liveLevelsRow', h.liveLevelsRow],
+                ['spotifyClientIdRow', h.spotifyClientIdRow],
+                ['spotifyLoginButton', h.spotifyLoginButton],
+                ['lyricsRow', h.lyricsRow],
+            ]) {
+                check(ctrl.focusable && ctrl.can_focus,
+                    `interactive ${name} stays keyboard focusable`);
+            }
+            for (const [name, btn] of [
+                ['recordButton', h.recordButton],
+                ['clearButton', h.clearButton],
+                ['spotifyLoginButton', h.spotifyLoginButton],
+                ['spotifyCancelButton', h.spotifyCancelButton],
+                ['spotifyLogoutButton', h.spotifyLogoutButton],
+            ]) {
+                check(!btn.focus_on_click, `${name} disables focus_on_click`);
+            }
+            const decoder = new TextDecoder();
+            const prefsSrc = decoder.decode(GLib.file_get_contents(`${EXT_DIR}/prefs.js`)[1]);
+            const cssSrc = decoder.decode(GLib.file_get_contents(`${EXT_DIR}/stylesheet.css`)[1]);
+            check(prefsSrc.includes(':focus:focus-visible'),
+                'prefs.js uses :focus:focus-visible leaf allowlist');
+            for (const [label, src] of [['prefs.js', prefsSrc], ['stylesheet.css', cssSrc]]) {
+                check(!/\*:focus-visible/.test(src), `${label} has no bare *:focus-visible`);
+                check(!/(?<!:focus)\brow:focus-visible/.test(src),
+                    `${label} has no bare row:focus-visible`);
+            }
+
+            // 7. Shortcut dialog opens modally and closes cleanly
             const dialog = h.openShortcutDialog();
             check(dialog instanceof Gtk.Window && dialog.visible, 'shortcut dialog opens visibly');
+            check(dialog.has_css_class('hippocrene-prefs'),
+                'shortcut dialog has hippocrene-prefs scope class');
             dialog.close();
             check(h.activeDialog === null, 'shortcut dialog clears activeDialog on close');
 
-            // 7. Window teardown cleans handlers and handles
+            // 8. Window teardown cleans handlers and handles
             window.close();
             check(window._hippocrenePrefs === null, 'window close cleans _hippocrenePrefs handle');
+            check(!window.has_css_class('hippocrene-prefs'),
+                'window close removes hippocrene-prefs class');
         } catch (e) {
             failure = e;
             exitCode = 1;

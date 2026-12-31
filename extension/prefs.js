@@ -31,6 +31,44 @@ function _translateShortcutReason(reason) {
     }
 }
 
+const PREFS_FOCUS_CSS = `
+window.hippocrene-prefs,
+window.hippocrene-prefs scrolledwindow,
+window.hippocrene-prefs viewport,
+window.hippocrene-prefs list,
+window.hippocrene-prefs row:not(.activatable) {
+    outline-style: none;
+}
+
+window.hippocrene-prefs button:focus:focus-visible,
+window.hippocrene-prefs row.activatable:focus:focus-visible,
+window.hippocrene-prefs switch:focus:focus-visible,
+window.hippocrene-prefs checkbutton:focus:focus-visible,
+window.hippocrene-prefs link:focus:focus-visible,
+window.hippocrene-prefs menubutton > button:focus:focus-visible,
+window.hippocrene-prefs dropdown > button:focus:focus-visible {
+    outline-width: 2px;
+    outline-style: solid;
+    outline-offset: -2px;
+}
+
+window.hippocrene-prefs row.entry:focus-within,
+window.hippocrene-prefs entry:focus-within,
+window.hippocrene-prefs spinbutton:focus-within {
+    outline-offset: -2px;
+}
+`;
+
+function _defocusStructuralContainers(root) {
+    for (let child = root?.get_first_child?.(); child; child = child.get_next_sibling?.()) {
+        if (child instanceof Gtk.ScrolledWindow || child instanceof Gtk.ListBox) {
+            child.set_focusable(false);
+            child.set_can_focus(true);
+        }
+        _defocusStructuralContainers(child);
+    }
+}
+
 function setAccessibleLabel(widget, label) {
     widget.update_property([Gtk.AccessibleProperty.LABEL], [label]);
 }
@@ -48,6 +86,18 @@ export default class HippocrenePreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         window.set_default_size(600, 620);
         window.search_enabled = true;
+        window.add_css_class('hippocrene-prefs');
+
+        const display = window.get_display();
+        const cssProvider = new Gtk.CssProvider();
+        if (typeof cssProvider.load_from_string === 'function')
+            cssProvider.load_from_string(PREFS_FOCUS_CSS);
+        else
+            cssProvider.load_from_data(PREFS_FOCUS_CSS, -1);
+        if (display) {
+            Gtk.StyleContext.add_provider_for_display(
+                display, cssProvider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION);
+        }
 
         const settings = this.getSettings();
         const defaultSource = Gio.SettingsSchemaSource.get_default();
@@ -122,6 +172,7 @@ export default class HippocrenePreferences extends ExtensionPreferences {
         const recordButton = new Gtk.Button({
             label: _('Set…'),
             valign: Gtk.Align.CENTER,
+            focus_on_click: false,
         });
         setAccessibleLabel(recordButton, _('Set keyboard shortcut'));
         const clearButton = new Gtk.Button({
@@ -129,6 +180,7 @@ export default class HippocrenePreferences extends ExtensionPreferences {
             tooltip_text: _('Clear shortcut'),
             valign: Gtk.Align.CENTER,
             css_classes: ['flat'],
+            focus_on_click: false,
         });
         setAccessibleLabel(clearButton, _('Clear keyboard shortcut'));
         shortcutBox.append(shortcutLabel);
@@ -141,6 +193,8 @@ export default class HippocrenePreferences extends ExtensionPreferences {
         const conflictRow = new Adw.ActionRow({
             title: _('Shortcut conflict'),
             visible: false,
+            focusable: false,
+            can_focus: true,
         });
         conflictRow.add_prefix(new Gtk.Image({
             icon_name: 'dialog-warning-symbolic',
@@ -180,6 +234,7 @@ export default class HippocrenePreferences extends ExtensionPreferences {
                 resizable: false,
                 title: _('Set shortcut'),
                 default_width: 380,
+                css_classes: ['hippocrene-prefs'],
             });
             const body = new Gtk.Box({
                 orientation: Gtk.Orientation.VERTICAL,
@@ -203,6 +258,7 @@ export default class HippocrenePreferences extends ExtensionPreferences {
             const cancelButton = new Gtk.Button({
                 label: _('Cancel'),
                 halign: Gtk.Align.CENTER,
+                focus_on_click: false,
             });
             cancelButton.connect('clicked', () => dialog.close());
             body.append(promptLabel);
@@ -293,6 +349,8 @@ export default class HippocrenePreferences extends ExtensionPreferences {
                 : _('Sound helper not installed'),
             subtitle: _('Hippocrene works without it using gentle motion. Installing from source with install.sh adds it.'),
             visible: !status.installed,
+            focusable: false,
+            can_focus: true,
         });
         helperNoticeRow.add_prefix(new Gtk.Image({
             icon_name: 'dialog-information-symbolic',
@@ -338,6 +396,8 @@ export default class HippocrenePreferences extends ExtensionPreferences {
 
         const spotifyStatusRow = new Adw.ActionRow({
             title: _('Account'),
+            focusable: false,
+            can_focus: true,
         });
         const spotifyActionBox = new Gtk.Box({
             spacing: 6,
@@ -347,12 +407,14 @@ export default class HippocrenePreferences extends ExtensionPreferences {
             label: _('Log in'),
             valign: Gtk.Align.CENTER,
             css_classes: ['suggested-action'],
+            focus_on_click: false,
         });
         setAccessibleLabel(spotifyLoginButton, _('Log in to Spotify'));
         const spotifyCancelButton = new Gtk.Button({
             label: _('Cancel'),
             valign: Gtk.Align.CENTER,
             visible: false,
+            focus_on_click: false,
         });
         setAccessibleLabel(spotifyCancelButton, _('Cancel Spotify sign-in'));
         const spotifyLogoutButton = new Gtk.Button({
@@ -360,6 +422,7 @@ export default class HippocrenePreferences extends ExtensionPreferences {
             valign: Gtk.Align.CENTER,
             css_classes: ['destructive-action'],
             visible: false,
+            focus_on_click: false,
         });
         setAccessibleLabel(spotifyLogoutButton, _('Log out of Spotify'));
         spotifyActionBox.append(spotifyCancelButton);
@@ -488,6 +551,8 @@ export default class HippocrenePreferences extends ExtensionPreferences {
             title: _('Redirect URI'),
             subtitle: REDIRECT_URI,
             subtitle_selectable: true,
+            focusable: false,
+            can_focus: true,
         });
 
         spotify.add(spotifyRedirectRow);
@@ -506,9 +571,12 @@ export default class HippocrenePreferences extends ExtensionPreferences {
         page.add(lyrics);
 
         window.add(page);
+        _defocusStructuralContainers(page);
 
         window._hippocrenePrefs = {
             settings,
+            page,
+            cssProvider,
             motionRow,
             widthRow,
             shortcutRow,
@@ -535,6 +603,9 @@ export default class HippocrenePreferences extends ExtensionPreferences {
 
         window.connect('close-request', () => {
             prefsClosed = true;
+            if (display && cssProvider)
+                Gtk.StyleContext.remove_provider_for_display(display, cssProvider);
+            window.remove_css_class('hippocrene-prefs');
             spotifyAuth?.cancelLogin();
             spotifyAuth?.destroy();
             spotifyAuth = null;
