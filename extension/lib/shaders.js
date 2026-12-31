@@ -162,13 +162,14 @@ float ring = 0.0;
 ${APPLY_WAVES}
 
 float gap_mask = mix(0.25, 1.0, smoothstep(u_body_y - 6.0, u_body_y + 4.0, p.y));
-float d = liquid(p) - ring * 8.0 * gap_mask;
+float d0 = liquid(p);
+// Keep derivatives in uniform control flow and orient with p's screen-space
+// axes so lighting matches regardless of FBO Y-orientation.
+vec2 normal = normalize(vec2(dFdx(d0), dFdy(d0)) * vec2(dFdx(p.x), dFdy(p.y)) + 1e-4);
+float d = d0 - ring * 8.0 * gap_mask;
 if (d > u_reach) {
     cogl_color_out = vec4(0.0);
 } else {
-    vec2 e = vec2(1.5, 0.0);
-    vec2 normal = normalize(vec2(liquid(p + e.xy) - liquid(p - e.xy),
-                                 liquid(p + e.yx) - liquid(p - e.yx)) + 1e-4);
     float depth = min(d, 0.0);
     float edge = exp(depth / 8.0);
     vec3 body = flow(p - push - normal * edge * 46.0) * (0.62 + 0.38 * u_gain);
@@ -187,7 +188,11 @@ if (d > u_reach) {
     // follows the liquid's shape instead of stopping at a rectangle.
     float glow = exp(-max(d, 0.0) / 20.0) * (0.1 + 0.32 * u_energy_x) * u_gain *
         (1.0 - smoothstep(u_reach * 0.45, u_reach, d));
-    float lift = liquid(p - vec2(0.0, 14.0));
+    vec2 sp = p - vec2(0.0, 14.0);
+    vec4 u_notch = vec4(u_notch_x, u_notch_y, u_notch_w, u_notch_h);
+    vec4 u_body = vec4(u_body_x, u_body_y, u_body_w, u_body_h);
+    float lift = min(rounded_box(sp, u_notch, u_notch.w * 0.5),
+                     rounded_box(sp, u_body, min(30.0, min(u_body.z, u_body.w) * 0.5)));
     float shade = exp(-max(lift, 0.0) / 22.0) * 0.42 *
         (1.0 - smoothstep(u_reach * 0.45, u_reach, lift));
     // Fade out before the buffer ends, or the glow would stop at a hard line.
@@ -210,13 +215,14 @@ float ring = 0.0;
 ${APPLY_WAVES}
 
 float gap_mask = mix(0.25, 1.0, smoothstep(u_body_y - 6.0, u_body_y + 4.0, p.y));
-float d = liquid(p) - ring * 8.0 * gap_mask;
+float d0 = liquid(p);
+// Keep derivatives in uniform control flow and orient with p's screen-space
+// axes so lighting matches regardless of FBO Y-orientation.
+vec2 normal = normalize(vec2(dFdx(d0), dFdy(d0)) * vec2(dFdx(p.x), dFdy(p.y)) + 1e-4);
+float d = d0 - ring * 8.0 * gap_mask;
 if (d > u_reach) {
     cogl_color_out = vec4(0.0);
 } else {
-    vec2 e = vec2(1.5, 0.0);
-    vec2 normal = normalize(vec2(liquid(p + e.xy) - liquid(p - e.xy),
-                                 liquid(p + e.yx) - liquid(p - e.yx)) + 1e-4);
     float depth = min(d, 0.0);
     float edge = exp(depth / 8.0);
     vec3 body = flow(p - push - normal * edge * 46.0) * (0.62 + 0.38 * u_gain);
@@ -237,7 +243,11 @@ if (d > u_reach) {
     float cover = smoothstep(0.8, -0.8, d);
     float glow = exp(-max(d, 0.0) / 20.0) * (0.1 + 0.32 * u_energy_x) * u_gain *
         (1.0 - smoothstep(u_reach * 0.45, u_reach, d));
-    float lift = liquid(p - vec2(0.0, 14.0));
+    vec2 sp = p - vec2(0.0, 14.0);
+    vec4 u_notch = vec4(u_notch_x, u_notch_y, u_notch_w, u_notch_h);
+    vec4 u_body = vec4(u_body_x, u_body_y, u_body_w, u_body_h);
+    float lift = min(rounded_box(sp, u_notch, u_notch.w * 0.5),
+                     rounded_box(sp, u_body, min(30.0, min(u_body.z, u_body.w) * 0.5)));
     float shade = exp(-max(lift, 0.0) / 22.0) * 0.20 *
         (1.0 - smoothstep(u_reach * 0.45, u_reach, lift));
     vec2 rim = min(p, u_size - p);
