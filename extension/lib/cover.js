@@ -53,6 +53,7 @@ class HippocreneImageMeltEffect extends Clutter.Effect {
         this._pipeline.set_layer_wrap_mode(0, Cogl.PipelineWrapMode.CLAMP_TO_EDGE);
         this._pipeline.set_layer_filters(0,
             Cogl.PipelineFilter.LINEAR, Cogl.PipelineFilter.LINEAR);
+        this._paintBox = new Clutter.ActorBox();
     }
 
     get texture() {
@@ -86,6 +87,7 @@ class HippocreneImageMeltEffect extends Clutter.Effect {
     release() {
         this._pipeline = null;
         this._texture = null;
+        this._paintBox = null;
     }
 
     vfunc_paint_node(node, _paintContext) {
@@ -103,7 +105,7 @@ class HippocreneImageMeltEffect extends Clutter.Effect {
         this._setScalar('u_opacity', opacity);
         const pipelineNode = new Clutter.PipelineNode(this._pipeline);
         node.add_child(pipelineNode);
-        const box = new Clutter.ActorBox();
+        const box = this._paintBox;
         box.set_origin(0, 0);
         box.set_size(width, height);
         pipelineNode.add_texture_rectangle(box, 0, 0, 1, 1);
@@ -164,12 +166,8 @@ export class Cover {
             x_expand: false,
             y_expand: false,
         });
-        this._timeline = new Clutter.Timeline({
-            actor: this.actor,
-            duration: 1000,
-            repeat_count: -1,
-        });
-        this._frameId = this._timeline.connect('new-frame', () => this._onFrame());
+        this._timeline = null;
+        this._frameId = 0;
         this._actorIds = [
             this.actor.connect('notify::size', () => this._apply()),
             // A hidden cover gets no frames, so finish the change right away
@@ -292,6 +290,16 @@ export class Cover {
     }
 
     _start() {
+        if (!this.actor)
+            return;
+        if (!this._timeline) {
+            this._timeline = new Clutter.Timeline({
+                actor: this.actor,
+                duration: 1000,
+                repeat_count: -1,
+            });
+            this._frameId = this._timeline.connect('new-frame', () => this._onFrame());
+        }
         if (this._timeline.is_playing())
             return;
         this._pacer.reset();
@@ -319,7 +327,7 @@ export class Cover {
     _finish() {
         if (!this.actor)
             return;
-        this._timeline.stop();
+        this._timeline?.stop();
         this._progress = 1;
         this._gain = this._playing ? 1 : 0;
         this._dropBack();
@@ -382,10 +390,13 @@ export class Cover {
         if (!this.actor)
             return;
         St.Settings.get().disconnectObject(this);
-        this._timeline.stop();
-        this._timeline.disconnect(this._frameId);
-        this._timeline.actor = null;
-        this._timeline = null;
+        if (this._timeline) {
+            this._timeline.stop();
+            this._timeline.disconnect(this._frameId);
+            this._timeline.actor = null;
+            this._timeline = null;
+            this._frameId = 0;
+        }
         for (const id of this._actorIds)
             this.actor.disconnect(id);
         this._actorIds = [];

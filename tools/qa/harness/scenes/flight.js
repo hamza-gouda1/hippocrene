@@ -274,6 +274,23 @@ export default async function ({wait, shot}) {
             button.menu.close(false);
         await wait(250);
 
+        // Track change while hidden during a close flight must not reuse stale card texture
+        button.menu.open();
+        await wait(700);
+        const staleCardTex = notch()._card.coverTexture;
+        button.menu.close(true);
+        await wait(40);
+        player.set('Metadata', song('three', 'Harbour Dusk', 'Quiet Pier', sea));
+        for (let i = 0; i < 20 && !notch()._card._coverDirty; i++)
+            await wait(15);
+        const dirty = notch()._card._coverDirty;
+        const cardTex = notch()._card.coverTexture;
+        const flightActive = flight.active;
+        const flightTexMatches = !flightActive || flight._effect?.texture === notch()._thumb.texture;
+        expect(Boolean(staleCardTex) && dirty === true && cardTex === null && flightTexMatches,
+            `track change during close flight never hands stale card texture to CoverFlight (hadStale=${Boolean(staleCardTex)}, dirty=${dirty}, cardTexNull=${cardTex === null}, flightActive=${flightActive}, texMatch=${flightTexMatches})`);
+        await wait(600);
+
         // 9. Disable mid-flight leaves zero temporary actors behind
         button.menu.open();
         await wait(100);

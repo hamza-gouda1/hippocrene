@@ -20,6 +20,7 @@ import {CoverFlight} from './coverFlight.js';
 import {Liquid} from './liquid.js';
 import {Envelope, clamp, normalizeNotchRect} from './motionLogic.js';
 import {fitNotchTitle} from './notchTitleLogic.js';
+import {controlMode} from './nowPlayingLogic.js';
 import {detachable, installSafeEmitter} from './signals.js';
 import {isLightShell, relativeLuminance} from './themeLogic.js';
 
@@ -49,9 +50,10 @@ function _measureStageRect(actor) {
 
 /** A menu that opens below `anchor` rather than below its own button. */
 class CardMenu extends PopupMenu.PopupMenu {
-    constructor(sourceActor, anchor, onBeforeClose = null) {
+    constructor(sourceActor, anchor, onBeforeOpen = null, onBeforeClose = null) {
         super(sourceActor, 0.5, St.Side.TOP);
         this._anchor = anchor;
+        this._onBeforeOpen = onBeforeOpen;
         this._onBeforeClose = onBeforeClose;
         this.actor.remove_style_class_name('popup-menu');
         this.actor.add_style_class_name('hippocrene-menu');
@@ -71,6 +73,7 @@ class CardMenu extends PopupMenu.PopupMenu {
     open(_animate) {
         if (this.isOpen)
             return;
+        this._onBeforeOpen?.();
         super.open(BoxPointer.PopupAnimation.NONE);
         // PopupMenu.open() places the box under the source actor, so the anchor
         // is set after it. The button stays the source actor. The Shell uses it
@@ -120,6 +123,7 @@ class CardMenu extends PopupMenu.PopupMenu {
         if (boxPointer)
             boxPointer._delegate = null;
         this._anchor = null;
+        this._onBeforeOpen = null;
         this._onBeforeClose = null;
         this.sourceActor = null;
         this.focusActor = null;
@@ -174,10 +178,18 @@ const NotchButton = GObject.registerClass({
 export class Notch {
     constructor({model, sources, mixer, levels, settings, spotify = null}) {
         this._model = model;
+        this._sources = sources;
         this._mixer = mixer;
         this._levels = levels;
         this._settings = settings;
         this._spotify = spotify;
+        this._HeartIconClass = null;
+        this._lyrics = null;
+        this._lineIndexAt = null;
+        this._cardInst = null;
+        this._flightInst = null;
+        this._calm = false;
+        this._destroyed = false;
         this._envelope = new Envelope();
         this._swell = new Float32Array(3);
         this._clock = 0;
@@ -196,25 +208,82 @@ export class Notch {
         this._anchorAlloc = null;
         this._holderPos = null;
         this._detachables = [];
+        this._onBeforeOpenFn = this._det('_ensureCard');
         this._onBeforeCloseFn = this._det('_onBeforeMenuClose');
+        this._onCardActivatedFn = this._det('_onCardActivated');
+        this._onCardResizedFn = this._det('_queueSync');
+        this._onCardRippleFn = this._det('_onCardRipple');
         this._flightEndFn = this._det('_onFlightEnd');
         this._thumbRectFn = this._det('_thumbRect', null);
         this._cardCoverRectFn = this._det('_cardCoverRect', null);
         this._reopenFlightTargetFn = this._det('_reopenFlightTarget', null);
         this._liquidBodyRectBuf = {x: 0, y: 0, width: 1, height: 1};
         this._liquidBodyRectFn = this._det('_liquidBodyRect', null);
-        this._flight = new CoverFlight();
 
         this._anchor = Main.panel._centerBox;
         this._panelRedirect = Main.panel.offscreen_redirect;
+        this._isLight = this._detectLight();
         this._buildLiquid();
         this._buildButton();
-        this._buildMenu({sources, mixer});
+        this._buildMenu();
         this._connect();
         this._syncMotion();
         this._syncTheme();
-        this._showCover();
         this._sync();
+    }
+
+    get _card() {
+        return this._ensureCard();
+    }
+
+    get _flight() {
+        return this._ensureFlight();
+    }
+
+    _ensureCard() {
+        if (this._cardInst)
+            return this._cardInst;
+        if (this._destroyed || !this._button)
+            return null;
+        const card = new Card({
+            model: this._model,
+            sources: this._sources,
+            mixer: this._mixer,
+            spotify: this._spotify,
+            HeartIcon: this._HeartIconClass,
+            makeCover: options => new Cover(options),
+        });
+        card.setCalm(this._calm);
+        card.setLight(this._isLight);
+        if (this._lyrics)
+            card.setLyrics(this._lyrics, this._lineIndexAt);
+        this._cardInst = card;
+        this._button.menu.box.add_child(card.actor);
+        card.actor.connectObject(
+            'notify::allocation', () => this._queueSync(),
+            'notify::mapped', () => this._queueSync(),
+            this);
+        card.connectObject(
+            'activated', this._onCardActivatedFn,
+            'resized', this._onCardResizedFn,
+            'ripple', this._onCardRippleFn,
+            this);
+        return card;
+    }
+
+    _ensureFlight() {
+        if (this._flightInst)
+            return this._flightInst;
+        if (this._destroyed || !this._button)
+            return null;
+        this._flightInst = new CoverFlight();
+        return this._flightInst;
+    }
+
+    _isStream() {
+        return this._cardInst
+            ? this._cardInst.isStream
+            : controlMode(this._model?.entry, this._model?.can) === 'stream';
     }
 
     _det(method, fallback = null) {
@@ -224,11 +293,11 @@ export class Notch {
     }
 
     _cardCoverRect() {
-        return this._card?.coverRect() ?? null;
+        return this._cardInst?.coverRect() ?? null;
     }
 
     _reopenFlightTarget() {
-        return this._card?.coverRect() ?? this._reopenCoverRect;
+        return this._cardInst?.coverRect() ?? this._reopenCoverRect;
     }
 
     _liquidBodyRect() {
@@ -244,9 +313,9 @@ export class Notch {
     }
 
     _onMenuCapturedEvent(_actor, event) {
-        if (!this._button?.menu?.isOpen || !this._card)
+        if (!this._button?.menu?.isOpen || !this._cardInst)
             return Clutter.EVENT_PROPAGATE;
-        return this._card.handleKeyEvent(event);
+        return this._cardInst.handleKeyEvent(event);
     }
 
     _onCardRipple(_card, x, y, power) {
@@ -266,7 +335,11 @@ export class Notch {
         if (!this._button)
             return;
         this._spotify = spotify ?? null;
-        this._card?.setSpotify(this._spotify, HeartIconClass);
+        if (HeartIconClass)
+            this._HeartIconClass = HeartIconClass;
+        else if (!this._spotify)
+            this._HeartIconClass = null;
+        this._cardInst?.setSpotify(this._spotify, HeartIconClass);
         if (this._spotify) {
             this._spotify.setTrack(this._model.player, this._model.track);
             this._spotify.setCardOpen(Boolean(this._button.menu?.isOpen));
@@ -276,12 +349,15 @@ export class Notch {
     setLyrics(lyrics, lineIndexAt = null) {
         if (!this._button)
             return;
-        this._card?.setLyrics(lyrics, lineIndexAt);
+        this._lyrics = lyrics ?? null;
+        this._lineIndexAt = this._lyrics ? (lineIndexAt ?? null) : null;
+        this._cardInst?.setLyrics(this._lyrics, this._lineIndexAt);
     }
 
     destroy() {
-        if (!this._button)
+        if (this._destroyed || !this._button)
             return;
+        this._destroyed = true;
         Main.wm.removeKeybinding('toggle-card');
         for (const fn of this._detachables ?? [])
             fn.detach();
@@ -295,9 +371,13 @@ export class Notch {
         this._reopenCoverRect = null;
         this._anchorAlloc = null;
         this._holderPos = null;
-        this._flight?.destroy();
-        this._flight = null;
+        this._flightInst?.destroy();
+        this._flightInst = null;
+        this._onBeforeOpenFn = null;
         this._onBeforeCloseFn = null;
+        this._onCardActivatedFn = null;
+        this._onCardResizedFn = null;
+        this._onCardRippleFn = null;
         this._flightEndFn = null;
         this._thumbRectFn = null;
         this._cardCoverRectFn = null;
@@ -309,10 +389,10 @@ export class Notch {
             this._anchor, this._holder, this._themeContext, Main.panel, St.Settings.get(),
             Main.layoutManager, this._button,
             this._button.menu, this._button.menu.actor, this._ring, this._title,
-            this._card, this._card.actor])
+            this._cardInst, this._cardInst?.actor])
             object?.disconnectObject(this);
         this._spotify?.setCardOpen(false);
-        this._card.setShown(false);
+        this._cardInst?.setShown(false);
         this._button.menu.close(BoxPointer.PopupAnimation.NONE);
         this._anchor.remove_style_class_name('hippocrene-joined');
         this._anchor.remove_style_class_name('hippocrene-light');
@@ -327,8 +407,8 @@ export class Notch {
             global.compositor.get_laters().remove(this._laterId);
         this._laterId = 0;
 
-        this._card.destroy();
-        this._card = null;
+        this._cardInst?.destroy();
+        this._cardInst = null;
         this._thumb.destroy();
         this._thumb = null;
         button.destroy();
@@ -344,10 +424,14 @@ export class Notch {
         this._titleText = null;
         this._bars = null;
         this._model = null;
+        this._sources = null;
         this._mixer = null;
         this._levels = null;
         this._settings = null;
         this._spotify = null;
+        this._HeartIconClass = null;
+        this._lyrics = null;
+        this._lineIndexAt = null;
         this._anchor = null;
         this._themeContext = null;
         this._envelope = null;
@@ -370,6 +454,7 @@ export class Notch {
         this._liquid = new Liquid({
             parent: this._holder,
             energy: this._energyFn,
+            light: this._isLight,
         });
     }
 
@@ -445,7 +530,7 @@ export class Notch {
                 if (number === Clutter.BUTTON_MIDDLE)
                     this._model.togglePlay();
                 else
-                    this._card?.activateApp();
+                    this._ensureCard()?.activateApp();
             },
             'volume-scroll', (_b, change) => {
                 if (this._model.volume !== null)
@@ -453,17 +538,10 @@ export class Notch {
             }, this);
     }
 
-    _buildMenu({sources, mixer}) {
-        const menu = new CardMenu(this._button, this._anchor, this._onBeforeCloseFn);
+    _buildMenu() {
+        const menu = new CardMenu(
+            this._button, this._anchor, this._onBeforeOpenFn, this._onBeforeCloseFn);
         this._button.setMenu(menu);
-        this._card = new Card({
-            model: this._model,
-            sources,
-            mixer,
-            spotify: this._spotify,
-            makeCover: options => new Cover(options),
-        });
-        menu.box.add_child(this._card.actor);
         menu.connectObject('open-state-changed', this._det('_onMenuOpenStateChanged'), this);
 
         const clock = Main.panel.statusArea.dateMenu?.container;
@@ -526,14 +604,6 @@ export class Notch {
             this._holderPos = null;
             this._queueSync();
         }, this);
-        this._card.actor.connectObject(
-            'notify::allocation', () => this._queueSync(),
-            'notify::mapped', () => this._queueSync(),
-            this);
-        this._card.connectObject(
-            'activated', this._det('_onCardActivated'),
-            'resized', this._det('_queueSync'),
-            'ripple', this._det('_onCardRipple'), this);
         this._button.menu.actor.connectObject(
             'captured-event', this._det('_onMenuCapturedEvent', Clutter.EVENT_PROPAGATE), this);
         this._toggleFn = this._det('toggle');
@@ -549,7 +619,7 @@ export class Notch {
         const shown = this._model.entry !== null;
         if (!shown && this._button.menu.isOpen)
             this._button.menu.close(BoxPointer.PopupAnimation.NONE);
-        if (!shown || this._card?.isStream) {
+        if (!shown || this._isStream()) {
             this._lastCardCoverRect = null;
             this._reopenCoverRect = null;
             this._abandonPendingOpenFlight();
@@ -577,6 +647,7 @@ export class Notch {
             const initialNotch = this._readAnchorRect();
             if (initialNotch)
                 this._liquid.setNotch(initialNotch);
+            this._showCover();
         }
         // See CardMenu. The panel's buffer would also grow to cover the liquid,
         // as wide as the screen and as tall as the open card.
@@ -589,7 +660,8 @@ export class Notch {
         if (!playing)
             this._restBars();
         this._spotify?.setTrack(this._model.player, this._model.track);
-        this._setTitle(shown ? this._model.title : '');
+        if (shown || this._fullTitle !== null)
+            this._setTitle(shown ? this._model.title : '');
         this._syncRing();
         this._syncLevels();
         this._queueSync();
@@ -597,8 +669,9 @@ export class Notch {
 
     _syncMotion() {
         const calm = this._settings.get_string('motion') === 'calm';
+        this._calm = calm;
         this._liquid.setCalm(calm);
-        this._card.setCalm(calm);
+        this._cardInst?.setCalm(calm);
     }
 
     _detectLight() {
@@ -621,7 +694,7 @@ export class Notch {
     }
 
     _syncTheme() {
-        if (!this._button || !this._anchor || !this._liquid || !this._card)
+        if (!this._button || !this._anchor || !this._liquid)
             return;
         const light = this._detectLight();
         const joined = this._anchor.has_style_class_name('hippocrene-joined');
@@ -634,7 +707,7 @@ export class Notch {
         else
             this._button.remove_style_class_name('hippocrene-light');
         this._liquid.setLight(light);
-        this._card.setLight(light);
+        this._cardInst?.setLight(light);
         this._thumb?.setLight?.(light);
         if (light !== this._isLight) {
             this._isLight = light;
@@ -654,16 +727,20 @@ export class Notch {
     }
 
     _coverTexture() {
-        return this._card?.coverTexture ?? this._thumb?.texture ?? null;
+        return this._cardInst?.coverTexture ?? this._thumb?.texture ?? null;
     }
 
     _showCover() {
+        if (!this._button || this._model.entry === null)
+            return;
         const cover = this._model.cover;
         this._thumb.show(cover?.pixbuf ?? null, this._model.direction);
         this._liquid.setPalette(cover?.palette ?? null);
-        this._flight?.updateCover(cover?.pixbuf ?? null,
-            this._model.playing ? 1 : 0, this._coverTexture());
-        if (!this._flight?.active && !this._pendingOpenFlight)
+        // Use the freshly updated thumbnail texture rather than _coverTexture():
+        // Notch connects to 'cover-changed' before the lazily built Card does.
+        this._flightInst?.updateCover(cover?.pixbuf ?? null,
+            this._model.playing ? 1 : 0, this._thumb?.texture ?? null);
+        if (!this._flightInst?.active && !this._pendingOpenFlight)
             this._onFlightEnd();
     }
 
@@ -746,9 +823,9 @@ export class Notch {
     }
 
     _onBeforeMenuClose() {
-        if (!this._button || !this._card)
+        if (!this._button || !this._cardInst)
             return;
-        const rect = this._card.coverRect();
+        const rect = this._cardInst.coverRect();
         if (rect) {
             this._lastCardCoverRect = rect;
             this._reopenCoverRect = rect;
@@ -766,7 +843,7 @@ export class Notch {
         this._clearPendingFlightTimer();
         this._pendingOpenFlight = null;
         this._openFlightRetries = 0;
-        this._flight?.cancel();
+        this._flightInst?.cancel();
         this._onFlightEnd();
     }
 
@@ -785,45 +862,40 @@ export class Notch {
         this._reopenCoverRect = null;
         if (this._thumb?.actor)
             this._thumb.actor.opacity = 255;
-        if (this._card?.coverActor)
-            this._card.coverActor.opacity = 255;
+        if (this._cardInst?.coverActor)
+            this._cardInst.coverActor.opacity = 255;
     }
 
     _onOpenChanged(isOpen) {
         if (!isOpen) {
             this._spotify?.setCardOpen(false);
-        } else {
-            this._spotify?.setTrack(this._model.player, this._model.track);
-            this._model.retryArtwork?.();
-        }
-        this._card.setShown(isOpen);
-        if (isOpen)
-            this._spotify?.setCardOpen(true);
-        this._fitTitle();
-        for (const row of [this._card._head, ...this._card.actor.get_children(),
-            ...this._card.entranceActors]) {
-            if (!row)
-                continue;
-            row.remove_transition('opacity');
-            row.remove_transition('translation-y');
-            row.set({opacity: 255, translation_y: 0});
-        }
-        const animated = St.Settings.get().enable_animations;
-        const calm = this._settings.get_string('motion') === 'calm';
-        const canFly = animated && !this._card.isStream && this._button?.visible;
-        if (!isOpen) {
+            this._cardInst?.setShown(false);
+            this._fitTitle();
+            if (this._cardInst) {
+                for (const row of [this._cardInst._head, ...this._cardInst.actor.get_children(),
+                    ...this._cardInst.entranceActors]) {
+                    if (!row)
+                        continue;
+                    row.remove_transition('opacity');
+                    row.remove_transition('translation-y');
+                    row.set({opacity: 255, translation_y: 0});
+                }
+            }
+            const animated = St.Settings.get().enable_animations;
+            const calm = this._settings.get_string('motion') === 'calm';
+            const canFly = animated && !this._isStream() && this._button?.visible;
             this._clearPendingFlightTimer();
             this._pendingOpenFlight = null;
             this._liquid.close();
             this._queueSync();
-            if (canFly && (this._flight?.active || this._lastCardCoverRect)) {
-                if (this._card.coverActor)
-                    this._card.coverActor.opacity = 255;
+            if (canFly && (this._flightInst?.active || this._lastCardCoverRect)) {
+                if (this._cardInst?.coverActor)
+                    this._cardInst.coverActor.opacity = 255;
                 if (this._thumb?.actor)
                     this._thumb.actor.opacity = 0;
                 const from = this._lastCardCoverRect;
                 this._lastCardCoverRect = null;
-                const started = this._flight.fly({
+                const started = this._ensureFlight()?.fly({
                     from,
                     getTarget: this._thumbRectFn,
                     direction: 'close',
@@ -840,23 +912,42 @@ export class Notch {
             } else {
                 this._lastCardCoverRect = null;
                 this._reopenCoverRect = null;
-                this._flight?.cancel();
+                this._flightInst?.cancel();
                 this._onFlightEnd();
             }
             return;
         }
+        const card = this._ensureCard();
+        if (!card)
+            return;
+        this._spotify?.setTrack(this._model.player, this._model.track);
+        this._model.retryArtwork?.();
+        card.setShown(true);
+        this._spotify?.setCardOpen(true);
+        this._fitTitle();
+        for (const row of [card._head, ...card.actor.get_children(),
+            ...card.entranceActors]) {
+            if (!row)
+                continue;
+            row.remove_transition('opacity');
+            row.remove_transition('translation-y');
+            row.set({opacity: 255, translation_y: 0});
+        }
+        const animated = St.Settings.get().enable_animations;
+        const calm = this._settings.get_string('motion') === 'calm';
+        const canFly = animated && !card.isStream && this._button?.visible;
         let flyOpen = false;
         this._openFlightRetries = 0;
-        const wasFlying = Boolean(this._flight?.active);
-        if (canFly && wasFlying && (this._card.coverRect() ?? this._reopenCoverRect)) {
+        const wasFlying = Boolean(this._flightInst?.active);
+        if (canFly && wasFlying && (card.coverRect() ?? this._reopenCoverRect)) {
             this._clearPendingFlightTimer();
             this._pendingOpenFlight = null;
             if (this._thumb?.actor)
                 this._thumb.actor.opacity = 0;
-            if (this._card.coverActor)
-                this._card.coverActor.opacity = 0;
-            const started = this._flight.fly({
-                from: this._flight.currentRect,
+            if (card.coverActor)
+                card.coverActor.opacity = 0;
+            const started = this._ensureFlight()?.fly({
+                from: this._flightInst.currentRect,
                 getTarget: this._reopenFlightTargetFn,
                 getThumb: this._thumbRectFn,
                 getLiquidBody: this._liquidBodyRectFn,
@@ -874,13 +965,13 @@ export class Notch {
             else
                 this._onFlightEnd();
         } else if (canFly) {
-            const from = wasFlying ? this._flight.currentRect : this._thumbRect();
+            const from = wasFlying ? this._flightInst.currentRect : this._thumbRect();
             if (from) {
                 this._pendingOpenFlight = from;
                 if (this._thumb?.actor)
                     this._thumb.actor.opacity = wasFlying ? 0 : 255;
-                if (this._card.coverActor)
-                    this._card.coverActor.opacity = 0;
+                if (card.coverActor)
+                    card.coverActor.opacity = 0;
                 flyOpen = true;
             }
         }
@@ -896,10 +987,10 @@ export class Notch {
             this._clearPendingFlightTimer();
             this._pendingOpenFlight = null;
             this._reopenCoverRect = null;
-            this._flight?.cancel();
+            this._flightInst?.cancel();
             this._onFlightEnd();
         }
-        const rows = flyOpen ? this._card.entranceActors : this._card.actor.get_children();
+        const rows = flyOpen ? card.entranceActors : card.actor.get_children();
         rows.forEach((row, i) => {
             row.set({opacity: 0, translation_y: 22});
             row.ease({
@@ -987,14 +1078,15 @@ export class Notch {
         }
         this._liquid.setNotch(notch);
 
-        const card = this._card.actor;
-        if (this._button.menu.isOpen && card.mapped) {
+        const cardInst = this._cardInst;
+        const card = cardInst?.actor;
+        if (this._button.menu.isOpen && card?.mapped) {
             const hasAlloc = card.has_allocation();
             if (hasAlloc || this._liquid.isOpen) {
                 const rect = _measureStageRect(card);
                 if (rect)
                     this._liquid.open(rect);
-                const coverRect = this._card.coverRect();
+                const coverRect = cardInst.coverRect();
                 if (coverRect) {
                     this._lastCardCoverRect = coverRect;
                     if (this._pendingOpenFlight && hasAlloc) {
@@ -1003,7 +1095,7 @@ export class Notch {
                         this._openFlightRetries = 0;
                         this._clearPendingFlightTimer();
                         const calm = this._settings.get_string('motion') === 'calm';
-                        const started = this._flight.fly({
+                        const started = this._ensureFlight()?.fly({
                             from,
                             getTarget: this._cardCoverRectFn,
                             getThumb: this._thumbRectFn,
@@ -1051,8 +1143,8 @@ export class Notch {
             this._moveBars(values);
             this._syncRing();
         }
-        if (this._button?.menu.isOpen && this._card?.isStream)
-            this._card.setEnergy(this._levels.running, values);
+        if (this._button?.menu.isOpen && this._cardInst?.isStream)
+            this._cardInst.setEnergy(this._levels.running, values);
         return values;
     }
 

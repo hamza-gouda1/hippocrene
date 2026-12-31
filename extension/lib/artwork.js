@@ -4,12 +4,18 @@
 import GdkPixbuf from 'gi://GdkPixbuf';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
-import Soup from 'gi://Soup?version=3.0';
 
 import {
     isAllowedContentType, isAllowedWebUri, isPublicIp, isRedirectStatus,
 } from './artworkLogic.js';
 import {extractPalette} from './palette.js';
+
+let _Soup = null;
+async function _getSoup() {
+    if (!_Soup)
+        _Soup = (await import('gi://Soup?version=3.0')).default;
+    return _Soup;
+}
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const TIMEOUT_MS = 10000;
@@ -402,6 +408,9 @@ export class Artwork {
     }
 
     async _readWeb(job, initialUri) {
+        const Soup = await _getSoup();
+        if (!this._alive(job))
+            return null;
         if (!this._session) {
             this._session = new Soup.Session({user_agent: USER_AGENT});
             this._ownSession = true;

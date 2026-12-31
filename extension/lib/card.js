@@ -484,6 +484,7 @@ export class Card extends Emitter {
         this._links = [];
         this._syncing = false;
         this._dirty = true;
+        this._coverDirty = false;
         this._coverPress = null;
         this._coverDrag = null;
         this._coverGrab = null;
@@ -532,7 +533,7 @@ export class Card extends Emitter {
     }
 
     get coverTexture() {
-        return this._cover?.texture ?? null;
+        return this._coverDirty ? null : (this._cover?.texture ?? null);
     }
 
     get entranceActors() {
@@ -1032,6 +1033,8 @@ export class Card extends Emitter {
             return;
         }
         this._dirty = false;
+        if (this._coverDirty)
+            this._onCover(true);
         this._sync(false);
         this._syncSpotify();
         this._bar.setShown(true);
@@ -1407,15 +1410,21 @@ export class Card extends Emitter {
     _onCover(first = false) {
         if (this._destroyed)
             return;
+        const isFirst = first === true;
+        if (!isFirst && !this._shown) {
+            this._coverDirty = true;
+            return;
+        }
+        this._coverDirty = false;
         const cover = this._model.cover;
         const w = cover?.pixbuf?.get_width?.() ?? 0;
         const h = cover?.pixbuf?.get_height?.() ?? 0;
         const landscape = h > 0 && w / h >= LANDSCAPE_RATIO;
-        if (landscape !== this._landscape || first) {
+        if (landscape !== this._landscape || isFirst) {
             this._landscape = landscape;
             this._cover.setSize?.(...this._coverSize());
         }
-        this._cover.show(cover?.pixbuf ?? null, first ? 1 : this._model.direction);
+        this._cover.show(cover?.pixbuf ?? null, isFirst ? 1 : this._model.direction);
         this._applyAccent();
         this._fitTitle();
         this._emitResized();

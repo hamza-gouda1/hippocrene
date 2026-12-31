@@ -50,6 +50,10 @@ const UNIFORM_NAMES = [
     ...WAVE_UNIFORM_NAMES,
 ];
 
+const UNIFORM_INDEX = Object.create(null);
+for (let i = 0; i < UNIFORM_NAMES.length; i++)
+    UNIFORM_INDEX[UNIFORM_NAMES[i]] = i;
+
 let _dummyTex = null;
 let _darkBasePipeline = null;
 let _darkUniformLocs = null;
@@ -72,9 +76,9 @@ function ensurePipeline(light = false) {
     fs.set_replace(light ? LIGHT_FRAGMENT : FRAGMENT);
     base.add_snippet(fs);
 
-    const locs = Object.create(null);
-    for (const name of UNIFORM_NAMES)
-        locs[name] = base.get_uniform_location(name);
+    const locs = new Int32Array(UNIFORM_NAMES.length);
+    for (let i = 0; i < UNIFORM_NAMES.length; i++)
+        locs[i] = base.get_uniform_location(UNIFORM_NAMES[i]);
     if (light) {
         _lightBasePipeline = base;
         _lightUniformLocs = locs;
@@ -89,9 +93,11 @@ class HippocreneLiquidEffect extends Clutter.Effect {
     _init(light = false) {
         super._init();
         this._light = Boolean(light);
-        ensurePipeline(this._light);
-        this._pipeline = (this._light ? _lightBasePipeline : _darkBasePipeline).copy();
-        this._locs = this._light ? _lightUniformLocs : _darkUniformLocs;
+        this._pipeline = null;
+        this._locs = null;
+        this._values = new Float32Array(UNIFORM_NAMES.length);
+        this._pushed = new Float32Array(UNIFORM_NAMES.length).fill(NaN);
+        this._paintBox = new Clutter.ActorBox();
         this._originX = 0;
         this._originY = 0;
         this._bodyX = 0;
@@ -100,23 +106,49 @@ class HippocreneLiquidEffect extends Clutter.Effect {
         this._waveData = null;
     }
 
+    _ensurePipeline() {
+        if (this._pipeline)
+            return;
+        ensurePipeline(this._light);
+        this._pipeline = (this._light ? _lightBasePipeline : _darkBasePipeline).copy();
+        this._locs = this._light ? _lightUniformLocs : _darkUniformLocs;
+        this._pushed.fill(NaN);
+        for (let i = 0; i < UNIFORM_NAMES.length; i++) {
+            const loc = this._locs[i];
+            if (loc >= 0) {
+                const v = this._values[i];
+                this._pipeline.set_uniform_1f(loc, v);
+                this._pushed[i] = v;
+            }
+        }
+    }
+
     setLight(light) {
         const next = Boolean(light);
-        if (next === this._light && this._pipeline)
+        if (next === this._light)
             return false;
         this._light = next;
-        ensurePipeline(next);
-        this._pipeline = (next ? _lightBasePipeline : _darkBasePipeline).copy();
-        this._locs = next ? _lightUniformLocs : _darkUniformLocs;
+        if (!this._pipeline)
+            return true;
+        this._pipeline = null;
+        this._locs = null;
+        this._ensurePipeline();
         return true;
     }
 
     setScalar(name, value) {
-        if (!this._pipeline || !this._locs)
+        const idx = UNIFORM_INDEX[name];
+        if (idx === undefined || !this._values)
             return;
-        const loc = this._locs[name];
-        if (loc >= 0)
-            this._pipeline.set_uniform_1f(loc, value);
+        this._values[idx] = value;
+        const f32 = this._values[idx];
+        if (!this._pipeline || !this._locs || this._pushed[idx] === f32)
+            return;
+        const loc = this._locs[idx];
+        if (loc >= 0) {
+            this._pipeline.set_uniform_1f(loc, f32);
+            this._pushed[idx] = f32;
+        }
     }
 
     setStageFrame(originX, originY, bodyX, bodyY, trackBody, waveData) {
@@ -131,12 +163,15 @@ class HippocreneLiquidEffect extends Clutter.Effect {
     release() {
         this._pipeline = null;
         this._locs = null;
+        this._values = null;
+        this._pushed = null;
         this._waveData = null;
+        this._paintBox = null;
     }
 
     vfunc_paint_node(node, _paintContext) {
         const actor = this.get_actor();
-        if (!actor || !this._pipeline)
+        if (!actor || !this._values)
             return;
         const alloc = actor.get_allocation_box();
         const width = alloc.get_width();
@@ -146,6 +181,7 @@ class HippocreneLiquidEffect extends Clutter.Effect {
         const opacity = actor.get_paint_opacity() / 255;
         if (opacity <= 0)
             return;
+        this._ensurePipeline();
         this.setScalar('u_opacity', opacity);
         if (this._trackBody) {
             const [ax, ay] = actor.get_transformed_position();
@@ -169,7 +205,7 @@ class HippocreneLiquidEffect extends Clutter.Effect {
         }
         const pipelineNode = new Clutter.PipelineNode(this._pipeline);
         node.add_child(pipelineNode);
-        const box = new Clutter.ActorBox();
+        const box = this._paintBox;
         box.set_origin(0, 0);
         box.set_size(width, height);
         pipelineNode.add_texture_rectangle(box, 0, 0, 1, 1);
@@ -191,7 +227,7 @@ export class Liquid {
      * @param {(dt: number) => ArrayLike<number>|null} options.energy smoothed
      *   levels from 0 to 1, called once per drawn frame
      */
-    constructor({parent, energy}) {
+    constructor({parent, energy, light = false}) {
         this._energy = energy;
         this._notch = {x: 0, y: 0, width: 1, height: 1};
         this._card = null;
@@ -214,7 +250,7 @@ export class Liquid {
         this._closeTargetW = SEED_SIZE;
         this._tucked = false;
         this._gain = 0;
-        this._light = false;
+        this._light = Boolean(light);
         this._playing = false;
         this._calm = false;
         this._paceState = {isOpen: false, pouring: false, bodySettled: true, wavesActive: false, notchActive: false};
@@ -226,7 +262,7 @@ export class Liquid {
             reactive: false,
             can_focus: false,
         });
-        this._effect = new LiquidEffect();
+        this._effect = new LiquidEffect(this._light);
         this.actor.add_effect(this._effect);
         parent.add_child(this.actor);
 
@@ -766,11 +802,12 @@ export class Liquid {
         fx.setScalar('u_body_h', body[3]);
         for (let i = 0; i < WAVE_COUNT; i++) {
             const at = i * 4;
-            fx.setScalar(`u_w${i}x`, this._wavePixels[at]);
-            fx.setScalar(`u_w${i}y`, this._wavePixels[at + 1]);
-            fx.setScalar(`u_w${i}z`, this._wavePixels[at + 2]);
-            fx.setScalar(`u_w${i}w`, this._wavePixels[at + 3]);
+            fx.setScalar(WAVE_UNIFORM_NAMES[at], this._wavePixels[at]);
+            fx.setScalar(WAVE_UNIFORM_NAMES[at + 1], this._wavePixels[at + 1]);
+            fx.setScalar(WAVE_UNIFORM_NAMES[at + 2], this._wavePixels[at + 2]);
+            fx.setScalar(WAVE_UNIFORM_NAMES[at + 3], this._wavePixels[at + 3]);
         }
-        fx.queue_repaint();
+        if (this.actor?.mapped)
+            fx.queue_repaint();
     }
 }
