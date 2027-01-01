@@ -3,7 +3,7 @@
 
 import {
     LRCLIB_ORIGIN, MAX_LINES, MAX_LINE_CHARS, MAX_LYRICS_BYTES,
-    buildQuery, cleanTitle, lineIndexAt, parseLrc, parseLrclibItem, pickResult,
+    buildQuery, cleanTitle, lineIndexAt, lyricSeekUs, parseLrc, parseLrclibItem, pickResult,
     searchQuery, trackKey, trackQuery,
 } from '../extension/lib/lyricsLogic.js';
 import {isAllowedUrl} from '../extension/lib/urlLogic.js';
@@ -151,6 +151,29 @@ for (const bad of ['', null, undefined, 5, {}, []])
             ok = false;
     }
     check(ok, 'binary search agrees with a direct computation on 500 lines');
+}
+
+// ---------------------------------------------------------------- lyricSeekUs
+{
+    const lines = [
+        {ms: 0, text: 'start'},
+        {ms: 6000, text: 'early'},
+        {ms: 20000, text: ''},
+        {ms: 200000, text: 'late'},
+        {ms: 230000, text: 'past end'},
+    ];
+    equal(lyricSeekUs(lines, 0, 214000000), 0, 'ms 0 returns 0');
+    equal(lyricSeekUs(lines, 1, 214000000), 6000000, 'converts ms to microseconds');
+    equal(lyricSeekUs(lines, 3, 214000000), 200000000, 'future line converts cleanly');
+    equal(lyricSeekUs(lines, 4, 214000000), 214000000, 'clamps timestamp past track length');
+    equal(lyricSeekUs(lines, 4, 0), 230000000, 'does not clamp when length is unknown');
+    equal(lyricSeekUs(lines, 2, 214000000), null, 'empty gap line is not seekable');
+    equal(lyricSeekUs([{ms: -1, text: 'plain'}], 0, 214000000), null, 'plain line is not seekable');
+    equal(lyricSeekUs(lines, -1, 214000000), null, 'negative index returns null');
+    equal(lyricSeekUs(lines, lines.length, 214000000), null, 'out-of-bounds index returns null');
+    equal(lyricSeekUs(lines, 1.5, 214000000), null, 'non-integer index returns null');
+    equal(lyricSeekUs(null, 0, 214000000), null, 'null lines returns null');
+    equal(lyricSeekUs([{ms: 1234.5, text: 'frac'}], 0, 0), 1234500, 'rounds fractional ms to integer us');
 }
 
 // ---------------------------------------------------------------- trackQuery, searchQuery, buildQuery

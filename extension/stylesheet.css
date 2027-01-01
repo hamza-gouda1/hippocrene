@@ -391,10 +391,34 @@
     padding: 0 10px;
     border: 1px solid transparent;
     border-radius: 10px;
+    transition-duration: 180ms;
 }
 
-.hippocrene-lyrics-row-current {
+.hippocrene-lyrics-row-seekable:hover {
+    background-color: rgba(242, 236, 228, 0.06);
+    border-color: rgba(242, 236, 228, 0.12);
+}
+
+.hippocrene-lyrics-row-seekable:hover .hippocrene-lyrics-line {
+    color: rgba(242, 236, 228, 0.84);
+}
+
+.hippocrene-lyrics-row-seekable:active {
+    background-color: rgba(242, 236, 228, 0.12);
+}
+
+.hippocrene-lyrics-row-seekable:focus {
+    border-color: #f2ece4;
+    box-shadow: inset 0 0 0 1px #f2ece4;
+}
+
+.hippocrene-lyrics-row-current,
+.hippocrene-lyrics-row-current.hippocrene-lyrics-row-seekable:hover {
     background-color: rgba(242, 236, 228, 0.10);
+}
+
+.hippocrene-lyrics-row-current.hippocrene-lyrics-row-seekable:hover .hippocrene-lyrics-line {
+    color: #f6f2ea;
 }
 
 .hippocrene-lyrics-line {
@@ -676,8 +700,31 @@
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78);
 }
 
-.hippocrene-card.hippocrene-light .hippocrene-lyrics-row-current {
+.hippocrene-card.hippocrene-light .hippocrene-lyrics-row-seekable:hover {
+    background-color: rgba(43, 26, 30, 0.055);
+    border-color: rgba(43, 26, 30, 0.13);
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-lyrics-row-seekable:hover .hippocrene-lyrics-line {
+    color: #2b1a1e;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-lyrics-row-seekable:active {
+    background-color: rgba(43, 26, 30, 0.11);
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-lyrics-row-seekable:focus {
+    border-color: #1a1513;
+    box-shadow: inset 0 0 0 1px #1a1513;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-lyrics-row-current,
+.hippocrene-card.hippocrene-light .hippocrene-lyrics-row-current.hippocrene-lyrics-row-seekable:hover {
     background-color: rgba(43, 26, 30, 0.085);
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-lyrics-row-current.hippocrene-lyrics-row-seekable:hover .hippocrene-lyrics-line {
+    color: #1a1513;
 }
 
 .hippocrene-card.hippocrene-light .hippocrene-row-button:checked {

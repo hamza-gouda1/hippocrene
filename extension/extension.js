@@ -120,12 +120,12 @@ class LyricsHost {
         Promise.all([
             import('./lib/lyrics.js'),
             import('./lib/lyricsLogic.js'),
-        ]).then(([{LyricsClient}, {lineIndexAt}]) => {
+        ]).then(([{LyricsClient}, {lineIndexAt, lyricSeekUs}]) => {
             this._loading = false;
             if (!this._enabled() || this._client)
                 return;
             this._client = new LyricsClient(this._clientOptions);
-            this._notch?.setLyrics(this._client, lineIndexAt);
+            this._notch?.setLyrics(this._client, lineIndexAt, lyricSeekUs);
         }).catch(e => {
             this._loading = false;
             if (!this._destroyed)

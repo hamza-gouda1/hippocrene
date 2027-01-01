@@ -125,6 +125,20 @@ class HippocreneFlatBox extends St.BoxLayout {
     }
 });
 
+const FlatWidget = GObject.registerClass(
+class HippocreneFlatWidget extends St.Widget {
+    vfunc_has_overlaps() {
+        return false;
+    }
+});
+
+const FlatButton = GObject.registerClass(
+class HippocreneFlatButton extends St.Button {
+    vfunc_has_overlaps() {
+        return false;
+    }
+});
+
 // The queue scrolls, and a scrolled St box lays its rows out at their minimum
 // height. Arabic and other scripts with tall lines need their natural height,
 // or the second line is cut off.
@@ -139,7 +153,7 @@ class HippocreneQueueRow extends FlatBox {
 // Lyrics scroll too, and a wrapped line needs its natural height for the same
 // reason.
 const LyricsRow = GObject.registerClass(
-class HippocreneLyricsRow extends FlatBox {
+class HippocreneLyricsRow extends FlatButton {
     vfunc_get_preferred_height(forWidth) {
         const [, natural] = super.vfunc_get_preferred_height(forWidth);
         return [natural, natural];
@@ -151,20 +165,6 @@ class HippocreneLyricsLine extends St.Label {
     vfunc_get_preferred_height(forWidth) {
         const [, natural] = super.vfunc_get_preferred_height(forWidth);
         return [natural, natural];
-    }
-});
-
-const FlatWidget = GObject.registerClass(
-class HippocreneFlatWidget extends St.Widget {
-    vfunc_has_overlaps() {
-        return false;
-    }
-});
-
-const FlatButton = GObject.registerClass(
-class HippocreneFlatButton extends St.Button {
-    vfunc_has_overlaps() {
-        return false;
     }
 });
 
@@ -458,6 +458,7 @@ export class Card extends Emitter {
         // Lyrics: the client and the drawer are built only once a client is set.
         this._lyrics = null;
         this._lineIndexAt = null;
+        this._lyricSeekUs = null;
         this._lyricsLink = null;
         this._lyricsOpen = false;
         this._lyricsAnimating = false;
@@ -465,6 +466,7 @@ export class Card extends Emitter {
         this._lyricsTimer = 0;
         this._lyricsLines = [];
         this._lyricsRows = [];
+        this._lyricsLineCanClick = [];
         this._lyricsCurrent = -1;
         this._lyricsRendered = null;
         this._lyricsOffsets = null;
@@ -1567,6 +1569,8 @@ export class Card extends Emitter {
 
         this._syncOutput();
         this._syncLyricsTrack();
+        if (this._lyricsOpen)
+            this._syncLyricsSeekable();
         this._syncFooter();
         if (this._open)
             this._syncRows();
@@ -2576,15 +2580,18 @@ export class Card extends Emitter {
      * built. `lineIndexAt` comes with the client so this file never imports the
      * lyrics modules, which stay unloaded while lyrics are off.
      */
-    setLyrics(client, lineIndexAt = null) {
+    setLyrics(client, lineIndexAt = null, lyricSeekUs = null) {
         if (this._destroyed)
             return;
         client = client && lineIndexAt ? client : null;
-        if (client === this._lyrics)
+        const seekFn = client && typeof lyricSeekUs === 'function' ? lyricSeekUs : null;
+        if (client === this._lyrics &&
+            (!client || (lineIndexAt === this._lineIndexAt && seekFn === this._lyricSeekUs)))
             return;
         this._unlinkLyrics();
         this._lyrics = client;
         this._lineIndexAt = client ? lineIndexAt : null;
+        this._lyricSeekUs = seekFn;
         if (client) {
             this._ensureLyricsUi();
             const onChanged = detachable(this, '_onLyrics');
@@ -2628,6 +2635,7 @@ export class Card extends Emitter {
         this._lyricsChevron = null;
         this._lyricsLines = [];
         this._lyricsRows = [];
+        this._lyricsLineCanClick = [];
         this._lyricsRendered = null;
         this._lyricsOffsets = null;
     }
@@ -2849,6 +2857,7 @@ export class Card extends Emitter {
         this._lyricsBox?.destroy_all_children();
         this._lyricsLines = [];
         this._lyricsRows = [];
+        this._lyricsLineCanClick = [];
         this._lyricsCurrent = -1;
         this._lyricsRendered = null;
         this._lyricsOffsets = null;
@@ -2902,13 +2911,25 @@ export class Card extends Emitter {
         case 'synced':
         case 'plain': {
             const synced = state === 'synced';
-            for (const {text} of lines) {
+            const canSeekNow = Boolean(this._model?.can?.seek);
+            for (let i = 0; i < lines.length; i++) {
+                const {ms, text} = lines[i];
                 const rtl = Boolean(text) && _direction(text) === Clutter.TextDirection.RTL;
+                const canClick = synced && Boolean(text) &&
+                    typeof ms === 'number' && Number.isFinite(ms) && ms >= 0;
+                const seekable = canClick && canSeekNow;
                 const row = new LyricsRow({
-                    style_class: rtl
-                        ? 'hippocrene-lyrics-row hippocrene-lyrics-row-rtl'
-                        : 'hippocrene-lyrics-row',
+                    style_class: [
+                        'hippocrene-lyrics-row',
+                        ...(rtl ? ['hippocrene-lyrics-row-rtl'] : []),
+                        ...(seekable ? ['hippocrene-lyrics-row-seekable'] : []),
+                    ].join(' '),
                     x_expand: true,
+                    x_align: Clutter.ActorAlign.FILL,
+                    reactive: seekable,
+                    can_focus: seekable,
+                    track_hover: seekable,
+                    accessible_name: canClick ? `${formatTime(ms * 1000)}, ${text}` : '',
                     // Explicit LTR container keeps row layout deterministic
                     // even when the Shell UI itself runs in RTL.
                     text_direction: Clutter.TextDirection.LTR,
@@ -2925,13 +2946,16 @@ export class Card extends Emitter {
                 line.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
                 if (rtl)
                     line.add_style_class_name('hippocrene-text-rtl');
-                row.add_child(line);
+                row.set_child(line);
+                if (canClick)
+                    row.connect('clicked', () => this._onLyricsLineClicked(i, row));
                 box.add_child(row);
                 // A new child takes its parent's direction, so this comes last.
                 if (text)
                     _text(line, text, true);
                 this._lyricsLines.push(line);
                 this._lyricsRows.push(row);
+                this._lyricsLineCanClick.push(canClick);
             }
             this._lyricsPending = synced;
             break;
@@ -2964,6 +2988,40 @@ export class Card extends Emitter {
         }
         this._lyricsSchedule();
         this._emitResized();
+    }
+
+    _syncLyricsSeekable() {
+        const canSeek = Boolean(this._model?.can?.seek && this._lyrics?.state === 'synced');
+        for (let i = 0; i < this._lyricsRows.length; i++) {
+            const row = this._lyricsRows[i];
+            const seekable = canSeek && Boolean(this._lyricsLineCanClick[i]);
+            _set(row, 'reactive', seekable);
+            _set(row, 'can_focus', seekable);
+            _set(row, 'track_hover', seekable);
+            if (seekable)
+                row.add_style_class_name('hippocrene-lyrics-row-seekable');
+            else
+                row.remove_style_class_name('hippocrene-lyrics-row-seekable');
+        }
+    }
+
+    _onLyricsLineClicked(index, row) {
+        if (this._destroyed || !this._shown || !this._lyricsOpen ||
+            this._lyrics?.state !== 'synced' || !this._model?.can?.seek)
+            return;
+        const us = this._lyricSeekUs
+            ? this._lyricSeekUs(this._lyrics.lines, index, this._model.lengthUs)
+            : null;
+        if (us === null)
+            return;
+        this._spotify?.cancelQueueJump?.();
+        // Clear any manual scroll hold before seekTo(), which synchronously emits 'seeked'.
+        this._lyricsHoldUntil = 0;
+        this._model.seekTo(us);
+        this._bar.refresh();
+        this._clockUpdate();
+        const [x, y] = _centre(row);
+        this.emit('ripple', x, y, 0.75);
     }
 
     _stopLyricsTimer() {
@@ -3626,6 +3684,7 @@ export class Card extends Emitter {
         this._lyricsRows = [];
         this._lyricsRendered = null;
         this._lyricsOffsets = null;
+        this._lyricsLineCanClick = [];
         this._likeSparks = null;
         this._accentRgb = null;
         this.disconnectAll();
@@ -3638,7 +3697,7 @@ export class Card extends Emitter {
             '_next', '_mute', '_volume', '_streamMute', '_streamVolume', '_footerSection', '_footerRow', '_footer',
             '_footerLabel', '_chevron', '_queueToggle', '_queueLabel', '_queueIcon', '_queueChevron',
             '_spotifyStatus', '_drawer', '_drawerBox', '_queueDrawer', '_queueScroll', '_queueBox',
-            '_lyrics', '_lineIndexAt', '_lyricsToggle', '_lyricsIcon', '_lyricsChevron', '_lyricsScroll',
+            '_lyrics', '_lineIndexAt', '_lyricSeekUs', '_lyricsToggle', '_lyricsIcon', '_lyricsChevron', '_lyricsScroll',
             '_lyricsBox', '_lyricsDrawer', '_lyricsAdj',
             '_model', '_sources', '_mixer', '_spotify', '_HeartIcon'])
             this[prop] = null;

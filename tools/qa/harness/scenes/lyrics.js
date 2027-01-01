@@ -10,6 +10,7 @@ import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
 import Soup from 'gi://Soup?version=3.0';
+import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
@@ -232,6 +233,60 @@ export default async function ({wait, shot}) {
         expect(card._lyricsCurrent === 9 && Math.abs(adj.value - wanted) < 1.5,
             `auto-scroll resumes after the hold (${card._lyricsCurrent}, ${adj.value} vs ${wanted})`);
 
+        // 4b. Synced lines seek on click (future, past, clamped), gap lines stay inert,
+        // and CanSeek=false disables row seeking without rebuilding rows.
+        expect(card._lyricsBars === undefined, 'active lyric side bar is removed');
+        expect(card._lyricsRows[0] instanceof St.Button &&
+            card._lyricsRows[0].reactive && card._lyricsRows[0].can_focus &&
+            card._lyricsRows[0].has_style_class_name('hippocrene-lyrics-row-seekable'),
+        'synced lyric rows are focusable seekable buttons');
+        expect(!card._lyricsRows[8].reactive && !card._lyricsRows[8].can_focus &&
+            !card._lyricsRows[8].has_style_class_name('hippocrene-lyrics-row-seekable'),
+        'empty synced gap row stays non-interactive');
+
+        const setPositions = () => player.calls
+            .filter(c => c.method === 'SetPosition')
+            .map(c => c.args[1]);
+        card._lyricsHoldUntil = GLib.get_monotonic_time() + 4e6;
+        const posBeforeFuture = setPositions().length;
+        card._lyricsRows[9].emit('clicked', 0);
+        await wait(250);
+        expect(setPositions().length === posBeforeFuture + 1 &&
+            setPositions().at(-1) === 200000000,
+        `clicking a future lyric seeks to its timestamp (${setPositions().at(-1)})`);
+        expect(card._lyricsHoldUntil === 0 && card._lyricsCurrent === 9,
+            `clicking a lyric clears scroll hold and highlights it (${card._lyricsCurrent})`);
+
+        const posBeforePast = setPositions().length;
+        card._lyricsRows[0].emit('clicked', 0);
+        await wait(250);
+        expect(setPositions().length === posBeforePast + 1 &&
+            setPositions().at(-1) === 6000000 && card._lyricsCurrent === 0,
+        `clicking an earlier lyric seeks back (${setPositions().at(-1)}, current=${card._lyricsCurrent})`);
+
+        const posBeforeClamp = setPositions().length;
+        card._lyricsRows[11].emit('clicked', 0);
+        await wait(250);
+        expect(setPositions().length === posBeforeClamp + 1 &&
+            setPositions().at(-1) === 214000000,
+        `clicking a line past track length clamps to track length (${setPositions().at(-1)})`);
+
+        player.set('CanSeek', new GLib.Variant('b', false));
+        await wait(300);
+        expect(!card._lyricsRows[0].reactive && !card._lyricsRows[0].can_focus &&
+            !card._lyricsRows[0].has_style_class_name('hippocrene-lyrics-row-seekable'),
+        'CanSeek=false disables lyric row seeking');
+        const posWhileNoSeek = setPositions().length;
+        card._lyricsRows[9].emit('clicked', 0);
+        await wait(200);
+        expect(setPositions().length === posWhileNoSeek,
+            'clicking a lyric while CanSeek=false sends no SetPosition');
+        player.set('CanSeek', new GLib.Variant('b', true));
+        await wait(300);
+        expect(card._lyricsRows[0].reactive &&
+            card._lyricsRows[0].has_style_class_name('hippocrene-lyrics-row-seekable'),
+        'restoring CanSeek=true re-enables lyric row seeking');
+
         // 5. Pausing stops the timer; playing starts it again.
         player.seeked(110000000);
         await wait(300);
@@ -323,6 +378,9 @@ export default async function ({wait, shot}) {
         expect(client.state === 'plain' && card._lyricsLines.length === 5 &&
             marked().length === 0 && card._lyricsTimer === 0 && requests.length === closedAt + 1,
         `plain lyrics show without a highlight (${client.state}, ${card._lyricsLines.length} rows)`);
+        expect(card._lyricsRows.every(r => !r.reactive && !r.can_focus &&
+            !r.has_style_class_name('hippocrene-lyrics-row-seekable')),
+        'plain lyrics rows stay non-interactive');
         await shot('lyrics-plain');
 
         // 10. Instrumental, none and an error with its retry.

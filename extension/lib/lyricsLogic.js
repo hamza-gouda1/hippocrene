@@ -150,6 +150,18 @@ export function lineIndexAt(lines, ms) {
     return found;
 }
 
+/** Target playback position in microseconds for a synced lyric line, or null if not seekable. */
+export function lyricSeekUs(lines, index, lengthUs = 0) {
+    if (!Array.isArray(lines) || !Number.isInteger(index) || index < 0 || index >= lines.length)
+        return null;
+    const line = lines[index];
+    if (!line || typeof line.text !== 'string' || !line.text ||
+        typeof line.ms !== 'number' || !Number.isFinite(line.ms) || line.ms < 0)
+        return null;
+    const us = Math.round(line.ms * 1000);
+    return Number.isFinite(lengthUs) && lengthUs > 0 ? Math.min(us, lengthUs) : us;
+}
+
 function _field(value) {
     return typeof value === 'string' ? _clip(value.trim(), MAX_FIELD_CHARS) : '';
 }

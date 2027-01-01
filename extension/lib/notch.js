@@ -186,6 +186,7 @@ export class Notch {
         this._HeartIconClass = null;
         this._lyrics = null;
         this._lineIndexAt = null;
+        this._lyricSeekUs = null;
         this._cardInst = null;
         this._flightInst = null;
         this._calm = false;
@@ -256,7 +257,7 @@ export class Notch {
         card.setCalm(this._calm);
         card.setLight(this._isLight);
         if (this._lyrics)
-            card.setLyrics(this._lyrics, this._lineIndexAt);
+            card.setLyrics(this._lyrics, this._lineIndexAt, this._lyricSeekUs);
         this._cardInst = card;
         this._button.menu.box.add_child(card.actor);
         card.actor.connectObject(
@@ -346,12 +347,13 @@ export class Notch {
         }
     }
 
-    setLyrics(lyrics, lineIndexAt = null) {
+    setLyrics(lyrics, lineIndexAt = null, lyricSeekUs = null) {
         if (!this._button)
             return;
         this._lyrics = lyrics ?? null;
         this._lineIndexAt = this._lyrics ? (lineIndexAt ?? null) : null;
-        this._cardInst?.setLyrics(this._lyrics, this._lineIndexAt);
+        this._lyricSeekUs = this._lyrics ? (lyricSeekUs ?? null) : null;
+        this._cardInst?.setLyrics(this._lyrics, this._lineIndexAt, this._lyricSeekUs);
     }
 
     destroy() {
@@ -432,6 +434,7 @@ export class Notch {
         this._HeartIconClass = null;
         this._lyrics = null;
         this._lineIndexAt = null;
+        this._lyricSeekUs = null;
         this._anchor = null;
         this._themeContext = null;
         this._envelope = null;
