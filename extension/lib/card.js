@@ -465,7 +465,6 @@ export class Card extends Emitter {
         this._lyricsTimer = 0;
         this._lyricsLines = [];
         this._lyricsRows = [];
-        this._lyricsBars = [];
         this._lyricsCurrent = -1;
         this._lyricsRendered = null;
         this._lyricsOffsets = null;
@@ -1430,10 +1429,6 @@ export class Card extends Emitter {
         this._emitResized();
     }
 
-    _accentBarStyle() {
-        return `background-color: ${cssColor(this._accentRgb)};`;
-    }
-
     _applyAccent() {
         const palette = this._model.cover?.palette ?? DEFAULT_PALETTE;
         const rgb = accentForTheme(palette, this._light);
@@ -1441,9 +1436,6 @@ export class Card extends Emitter {
         this._accentRgb = rgb;
         this._radial?.setPalette(radialPaletteForTheme(palette, this._light));
         this._heartIcon?.setColor(rgb);
-        const bar = this._lyricsBars?.[this._lyricsCurrent];
-        if (bar)
-            bar.style = this._accentBarStyle();
         if (colour === this._accent)
             return;
         this._accent = colour;
@@ -2636,7 +2628,6 @@ export class Card extends Emitter {
         this._lyricsChevron = null;
         this._lyricsLines = [];
         this._lyricsRows = [];
-        this._lyricsBars = [];
         this._lyricsRendered = null;
         this._lyricsOffsets = null;
     }
@@ -2858,7 +2849,6 @@ export class Card extends Emitter {
         this._lyricsBox?.destroy_all_children();
         this._lyricsLines = [];
         this._lyricsRows = [];
-        this._lyricsBars = [];
         this._lyricsCurrent = -1;
         this._lyricsRendered = null;
         this._lyricsOffsets = null;
@@ -2919,7 +2909,7 @@ export class Card extends Emitter {
                         ? 'hippocrene-lyrics-row hippocrene-lyrics-row-rtl'
                         : 'hippocrene-lyrics-row',
                     x_expand: true,
-                    // Explicit LTR container keeps bar placement deterministic
+                    // Explicit LTR container keeps row layout deterministic
                     // even when the Shell UI itself runs in RTL.
                     text_direction: Clutter.TextDirection.LTR,
                 });
@@ -2935,37 +2925,13 @@ export class Card extends Emitter {
                 line.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
                 if (rtl)
                     line.add_style_class_name('hippocrene-text-rtl');
-                let bar = null;
-                if (synced && text) {
-                    bar = new FlatWidget({
-                        style_class: rtl
-                            ? 'hippocrene-lyrics-bar hippocrene-lyrics-bar-rtl'
-                            : 'hippocrene-lyrics-bar',
-                        reactive: false,
-                        can_focus: false,
-                        y_align: Clutter.ActorAlign.FILL,
-                        opacity: 0,
-                    });
-                    bar.style = this._accentBarStyle();
-                }
-                if (bar) {
-                    if (rtl) {
-                        row.add_child(line);
-                        row.add_child(bar);
-                    } else {
-                        row.add_child(bar);
-                        row.add_child(line);
-                    }
-                } else {
-                    row.add_child(line);
-                }
+                row.add_child(line);
                 box.add_child(row);
                 // A new child takes its parent's direction, so this comes last.
                 if (text)
                     _text(line, text, true);
                 this._lyricsLines.push(line);
                 this._lyricsRows.push(row);
-                this._lyricsBars.push(bar);
             }
             this._lyricsPending = synced;
             break;
@@ -3037,20 +3003,13 @@ export class Card extends Emitter {
             return;
         const lines = this._lyricsLines;
         const rows = this._lyricsRows;
-        const bars = this._lyricsBars;
         lines[this._lyricsCurrent]?.remove_style_class_name('hippocrene-lyrics-current');
         rows[this._lyricsCurrent]?.remove_style_class_name('hippocrene-lyrics-row-current');
-        if (bars[this._lyricsCurrent])
-            bars[this._lyricsCurrent].opacity = 0;
         // The offsets are measured with every line at its normal size.
         this._lyricsMeasure();
         this._lyricsCurrent = index;
         lines[index]?.add_style_class_name('hippocrene-lyrics-current');
         rows[index]?.add_style_class_name('hippocrene-lyrics-row-current');
-        if (bars[index]) {
-            bars[index].style = this._accentBarStyle();
-            bars[index].opacity = 255;
-        }
         this._lyricsScrollToCurrent();
     }
 
@@ -3665,7 +3624,6 @@ export class Card extends Emitter {
         this._outputRows.clear();
         this._lyricsLines = [];
         this._lyricsRows = [];
-        this._lyricsBars = [];
         this._lyricsRendered = null;
         this._lyricsOffsets = null;
         this._likeSparks = null;

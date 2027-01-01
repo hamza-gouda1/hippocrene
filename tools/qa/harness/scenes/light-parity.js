@@ -3,7 +3,7 @@
 //
 // Dark/light shell parity scene: tests bright cream/white album art, adaptive
 // Morning accents (>= 4.5:1 vs parchment and ivory Play glyph), Arabic RTL
-// synced lyrics with diacritics and right-edge indicator bar geometry, Spotify
+// synced lyrics with diacritics and clean highlight geometry, Spotify
 // Up next queue hoverability/RTL rows, 220ms disclosures, 0 fps pause settle,
 // and clean panel restoration on disable.
 
@@ -296,7 +296,7 @@ export default async function ({wait, shot}) {
         }
         await shot('open-bright');
 
-        // Open Arabic RTL synced lyrics drawer & assert right-edge accent bar geometry.
+        // Open Arabic RTL synced lyrics drawer & assert active row highlight geometry (no side bar).
         card._lyricsToggle.emit('clicked', 0);
         await wait(900);
         player.seeked(28000000);
@@ -306,9 +306,11 @@ export default async function ({wait, shot}) {
         const idx = 2;
         const row = card._lyricsRows[idx];
         const line = card._lyricsLines[idx];
-        const bar = card._lyricsBars[idx];
-        expect(card._lyricsCurrent === idx && row && line && bar,
-            `active Arabic line with diacritics highlighted (current=${card._lyricsCurrent})`);
+        expect(card._lyricsBars === undefined && row?.get_n_children?.() === 1,
+            'active lyric row has no side accent bar');
+        expect(card._lyricsCurrent === idx && row && line &&
+            row.has_style_class_name('hippocrene-lyrics-row-current'),
+        `active Arabic line with diacritics highlighted (current=${card._lyricsCurrent})`);
         expect(line.get_text_direction() === Clutter.TextDirection.RTL &&
             line.clutter_text.line_alignment === Pango.Alignment.RIGHT,
         'active Arabic line is RTL and right-aligned');
@@ -332,32 +334,24 @@ export default async function ({wait, shot}) {
                     `dark active lyric ink brighter than inactive (${result.lyricsInk.activeLum} vs ${result.lyricsInk.inactiveLum})`);
             }
         }
-        if (row && line && bar) {
+        if (row && line) {
             const [rx, ry] = row.get_transformed_position();
             const [rw, rh] = row.get_transformed_size();
-            const [lx] = line.get_transformed_position();
-            const [lw] = line.get_transformed_size();
-            const [bx, by] = bar.get_transformed_position();
-            const [bw, bh] = bar.get_transformed_size();
+            const [lx, ly] = line.get_transformed_position();
+            const [lw, lh] = line.get_transformed_size();
             const [sx] = card._lyricsScroll.get_transformed_position();
             const [sw] = card._lyricsScroll.get_transformed_size();
-            const gap = bx - (lx + lw);
-            const rightClear = (sx + sw) - (bx + bw);
-            result.arabicBar = {
-                gap: Math.round(gap * 10) / 10,
+            const rightClear = (sx + sw) - (lx + lw);
+            result.arabicRow = {
                 rightClear: Math.round(rightClear * 10) / 10,
-                barWidth: Math.round(bw * 10) / 10,
-                barHeight: Math.round(bh * 10) / 10,
+                lineHeight: Math.round(lh * 10) / 10,
                 rowHeight: Math.round(rh * 10) / 10,
-                inRowX: bx >= rx - 0.5 && bx + bw <= rx + rw + 0.5,
-                inRowY: by >= ry - 0.5 && by + bh <= ry + rh + 0.5,
+                inRowX: lx >= rx - 0.5 && lx + lw <= rx + rw + 0.5,
+                inRowY: ly >= ry - 0.5 && ly + lh <= ry + rh + 0.5,
             };
-            expect(bar.opacity === 255 && bw >= 2 && bw <= 4,
-                `active RTL bar is visible and crisp (${bw}px, op=${bar.opacity})`);
-            expect(gap >= 10, `RTL bar clears Arabic glyphs/diacritics (${gap.toFixed(1)}px)`);
-            expect(rightClear >= 10, `RTL bar clears overlay scrollbar (${rightClear.toFixed(1)}px)`);
-            expect(by >= ry - 0.5 && by + bh <= ry + rh + 0.5,
-                `RTL bar stays vertically balanced inside row (${by}..${by + bh} in ${ry}..${ry + rh})`);
+            expect(rightClear >= 10, `RTL lyric line clears overlay scrollbar (${rightClear.toFixed(1)}px)`);
+            expect(result.arabicRow.inRowX && result.arabicRow.inRowY,
+                `RTL lyric line stays balanced inside row (${lx}..${lx + lw}, ${ly}..${ly + lh} in ${rx}..${rx + rw}, ${ry}..${ry + rh})`);
         }
         const liqH = notch._liquid?._card?.height ?? 0;
         const cardH = card.actor.get_transformed_size()[1];

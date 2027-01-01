@@ -388,22 +388,13 @@
 }
 
 .hippocrene-lyrics-row {
-    padding: 0 6px;
+    padding: 0 10px;
+    border: 1px solid transparent;
     border-radius: 10px;
 }
 
 .hippocrene-lyrics-row-current {
-    background-color: rgba(242, 236, 228, 0.07);
-}
-
-.hippocrene-lyrics-bar {
-    width: 3px;
-    border-radius: 2px;
-    margin: 6px 10px 6px 0;
-}
-
-.hippocrene-lyrics-bar-rtl {
-    margin: 7px 0 7px 12px;
+    background-color: rgba(242, 236, 228, 0.10);
 }
 
 .hippocrene-lyrics-line {
@@ -686,7 +677,7 @@
 }
 
 .hippocrene-card.hippocrene-light .hippocrene-lyrics-row-current {
-    background-color: rgba(43, 26, 30, 0.065);
+    background-color: rgba(43, 26, 30, 0.085);
 }
 
 .hippocrene-card.hippocrene-light .hippocrene-row-button:checked {
