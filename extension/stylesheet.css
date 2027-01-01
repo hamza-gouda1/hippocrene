@@ -320,7 +320,6 @@
 }
 
 .hippocrene-queue-row {
-    spacing: 10px;
     min-height: 36px;
     padding: 4px 10px 4px 4px;
     border: 1px solid rgba(242, 236, 228, 0.07);
@@ -330,10 +329,33 @@
     transition-duration: 180ms;
 }
 
+.hippocrene-queue-row:rtl {
+    padding: 4px 4px 4px 10px;
+}
+
+.hippocrene-queue-row-content {
+    spacing: 10px;
+}
+
 .hippocrene-queue-row:hover {
     background-color: rgba(242, 236, 228, 0.11);
     border-color: rgba(242, 236, 228, 0.18);
     box-shadow: inset 0 1px 0 rgba(255, 244, 236, 0.16);
+}
+
+.hippocrene-queue-row:active {
+    background-color: rgba(242, 236, 228, 0.16);
+}
+
+.hippocrene-queue-row:focus {
+    border-color: #f2ece4;
+    box-shadow: inset 0 0 0 1px #f2ece4;
+}
+
+.hippocrene-queue-row-target {
+    background-color: rgba(242, 236, 228, 0.14);
+    border-color: rgba(242, 236, 228, 0.28);
+    box-shadow: inset 0 1px 0 rgba(255, 244, 236, 0.22);
 }
 
 .hippocrene-queue-cover {
@@ -688,6 +710,21 @@
     background-color: rgba(43, 26, 30, 0.125);
     border-color: rgba(43, 26, 30, 0.20);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82);
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-queue-row:active {
+    background-color: rgba(43, 26, 30, 0.17);
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-queue-row:focus {
+    border-color: #1a1513;
+    box-shadow: inset 0 0 0 1px #1a1513;
+}
+
+.hippocrene-card.hippocrene-light .hippocrene-queue-row-target {
+    background-color: rgba(43, 26, 30, 0.15);
+    border-color: rgba(43, 26, 30, 0.28);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.86);
 }
 
 .hippocrene-card.hippocrene-light .hippocrene-queue-cover {

@@ -2,12 +2,12 @@
 // Copyright (C) 2026 Hamza Gouda
 
 import {
-    CALLBACK_PORT, MAX_QUEUE_ITEMS, REDIRECT_URI, SPOTIFY_SCOPES, base64UrlEncode, buildAuthorizeUrl,
-    extractSpotifyTrack, formatHttpResponse, generateState, generateVerifier,
-    isAllowedUrl, isLoopbackRedirectUri, isSpotifyPlayer, isTokenFresh,
-    isValidClientId, parseCallbackRequest, parseQueueResponse,
-    parseRetryAfterMs, parseSpotifyError, parseTokenBundle, pickImageUrl, pkceChallenge,
-    queueCurrentId, serializeTokenBundle, timingSafeEqual,
+    CALLBACK_PORT, MAX_QUEUE_ITEMS, REDIRECT_URI, SPOTIFY_SCOPES, advanceQueueJump, base64UrlEncode,
+    buildAuthorizeUrl, extractSpotifyItemId, extractSpotifyTrack, formatHttpResponse, generateState,
+    generateVerifier, isAllowedUrl, isLoopbackRedirectUri, isSpotifyAd, isSpotifyPlayer,
+    isTokenFresh, isValidClientId, parseCallbackRequest, parseQueueResponse, parseRetryAfterMs,
+    parseSpotifyError, parseTokenBundle, pickImageUrl, pkceChallenge, planQueueJump,
+    queueCurrentId, queueJumpTrackKey, retargetQueueJump, serializeTokenBundle, timingSafeEqual,
 } from '../extension/lib/spotifyLogic.js';
 import {check, equal, finish} from './support/check.js';
 
@@ -230,6 +230,80 @@ equal(parseSpotifyError(502, 'not json').code, 'server-error', 'handles non-JSON
     equal(queueCurrentId({currently_playing: 'x'}), '', 'queueCurrentId: non-object item is empty');
     equal(queueCurrentId(null), '', 'queueCurrentId: null data is empty');
     equal(queueCurrentId('x'), '', 'queueCurrentId: non-object data is empty');
+}
+
+// Queue jump helpers (pure planning, stepping, duplicate safety, retargeting)
+{
+    const id = n => `t${String(n).padStart(21, '0')}`;
+    check(isSpotifyAd({trackId: `/com/spotify/ad/${id(1)}`}), 'isSpotifyAd matches /com/spotify/ad/');
+    check(isSpotifyAd({trackId: `spotify:ad:${id(1)}`}), 'isSpotifyAd matches spotify:ad:');
+    check(!isSpotifyAd({trackId: `/com/spotify/track/${id(1)}`}), 'isSpotifyAd ignores track');
+
+    equal(extractSpotifyItemId({trackId: `/com/spotify/track/${id(1)}`}), id(1), 'extracts track id');
+    equal(extractSpotifyItemId({trackId: `/com/spotify/episode/${id(2)}`}), id(2), 'extracts episode id');
+    equal(extractSpotifyItemId({trackId: `spotify:episode:${id(3)}`}), id(3), 'extracts spotify:episode URI');
+    equal(extractSpotifyItemId({trackId: '', url: `https://open.spotify.com/episode/${id(4)}?si=x`}),
+        id(4), 'falls back to open.spotify.com episode URL');
+    equal(extractSpotifyItemId({trackId: `/com/spotify/ad/${id(5)}`, url: `https://open.spotify.com/track/${id(5)}`}),
+        '', 'does not fall back on ad trackId');
+    equal(extractSpotifyItemId({trackId: '/com/spotify/local/file'}), '', 'ignores local track');
+
+    equal(queueJumpTrackKey({trackId: `/com/spotify/track/${id(1)}`, title: 'A'}), id(1), 'key prefers item id');
+    equal(queueJumpTrackKey({trackId: '/com/spotify/local/song', title: 'Local'}), '/com/spotify/local/song',
+        'key falls back to trackId for local files');
+    equal(queueJumpTrackKey({title: 'Only Title'}), 'Only Title', 'key falls back to title');
+
+    const queue = [
+        {id: id(1)},
+        {id: id(2)},
+        {id: id(1)}, // duplicate of index 0
+        {id: id(3)},
+    ];
+    equal(planQueueJump(queue, -1, id(0)), null, 'planQueueJump rejects negative index');
+    equal(planQueueJump(queue, 4, id(0)), null, 'planQueueJump rejects out-of-bounds index');
+    equal(planQueueJump(queue, 1.5, id(0)), null, 'planQueueJump rejects non-integer index');
+    equal(planQueueJump(null, 0, id(0)), null, 'planQueueJump rejects non-array queue');
+
+    const uniquePlan = planQueueJump(queue, 1, id(0));
+    equal([uniquePlan.stepsTotal, uniquePlan.stepsRemaining, uniquePlan.matchById], [2, 2, true],
+        'unique target enables early ID match');
+    const dupPlan = planQueueJump(queue, 2, id(0));
+    equal([dupPlan.stepsTotal, dupPlan.stepsRemaining, dupPlan.matchById], [3, 3, false],
+        'duplicate target disables early ID match');
+
+    // advanceQueueJump
+    let res = advanceQueueJump(uniquePlan, id(0));
+    equal(res.status, 'wait', 'same track key waits');
+    res = advanceQueueJump(uniquePlan, '');
+    equal(res.status, 'wait', 'empty track key waits');
+    res = advanceQueueJump(uniquePlan, id(1));
+    equal([res.status, res.state.stepsTaken, res.state.stepsRemaining], ['step', 1, 1],
+        'intermediate track advances and keeps stepping');
+    res = advanceQueueJump(res.state, id(2));
+    equal([res.status, res.state.stepsTaken, res.state.stepsRemaining], ['done', 2, 0],
+        'reaching target completes jump');
+    const early = advanceQueueJump(uniquePlan, id(2));
+    equal(early.status, 'done', 'unique target finishes early when ID appears sooner');
+    const dupStep = advanceQueueJump(dupPlan, id(1));
+    equal(dupStep.status, 'step', 'duplicate target does not stop on earlier copy');
+    const dupStep2 = advanceQueueJump(dupStep.state, id(2));
+    equal(dupStep2.status, 'step', 'duplicate target keeps stepping on middle track');
+    const dupDone = advanceQueueJump(dupStep2.state, id(1));
+    equal(dupDone.status, 'done', 'duplicate target finishes on exact step count');
+
+    // retargetQueueJump
+    equal(retargetQueueJump(dupStep.state, queue, 2).action, 'noop', 'retarget to same index is noop');
+    const fwd = retargetQueueJump(dupStep.state, queue, 3);
+    equal([fwd.action, fwd.state.targetIndex, fwd.state.stepsRemaining, fwd.state.matchById],
+        ['continue', 3, 3, true], 'retarget forward updates target and remaining steps');
+    equal(retargetQueueJump(dupStep.state, queue, 0).action, 'cancel', 'retarget to passed index cancels');
+    equal(retargetQueueJump(dupStep.state, queue, 9).action, 'cancel', 'retarget out-of-bounds cancels');
+    const dupRetarget = retargetQueueJump(dupStep.state, queue, 2);
+    equal(dupRetarget.action, 'noop', 'same targetIndex stays noop');
+    const dupLaterQueue = [{id: id(9)}, {id: id(1)}, {id: id(2)}, {id: id(1)}];
+    const dupLater = retargetQueueJump(dupStep.state, dupLaterQueue, 3);
+    equal([dupLater.action, dupLater.state.matchById], ['continue', false],
+        'retarget detects duplicate after stepsTaken');
 }
 
 finish('spotifyLogic');

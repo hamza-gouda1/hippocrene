@@ -822,6 +822,191 @@ async function main() {
         customHandler = mainHandler;
     }
 
+    // Queue jump via MPRIS Next stepping: suppresses intermediate HTTP requests,
+    // prevents double-click overshoot, handles duplicates/retargeting, and cancels cleanly.
+    {
+        const jid = n => `j${String(n).padStart(21, '0')}`;
+        const mkTrack = n => ({trackId: `/com/spotify/track/${jid(n)}`, title: `Jump ${n}`, artist: 'Test'});
+        const makeQ = ids => ids.map(id => ({
+            id, uri: `spotify:track:${id}`, type: 'track', name: `Song ${id}`, artists: [{name: 'B'}],
+        }));
+        let activeQueue = [];
+        let activeCurrent = jid(0);
+        const origHandler = customHandler;
+        customHandler = (srv, msg, path, q, rec) => {
+            if (path === '/v1/me/player/queue') {
+                msg.set_status(200, null);
+                msg.set_response('application/json', Soup.MemoryUse.COPY,
+                    new TextEncoder().encode(JSON.stringify({
+                        currently_playing: {id: activeCurrent, type: 'track'},
+                        queue: activeQueue,
+                    })));
+                return true;
+            }
+            if (path === '/v1/me/library/contains') {
+                msg.set_status(200, null);
+                msg.set_response('application/json', Soup.MemoryUse.COPY, new TextEncoder().encode('[false]'));
+                return true;
+            }
+            return origHandler(srv, msg, path, q, rec);
+        };
+        const jc = new SpotifyClient({
+            settings, secretStore: secret.store, auth, http, apiOrigin: origin, now: () => clockNow,
+            imageOrigins: ['https://img.test'], artwork: fakeArtwork,
+            queueRetryMs: [20, 20], jumpPaceMs: 12, jumpTimeoutMs: 120,
+        });
+        const apiHits = () => requests.filter(r =>
+            r.path === '/v1/me/library/contains' || r.path === '/v1/me/player/queue').length;
+
+        // a. Row 0: single step + fast double-click stays 1 step
+        activeCurrent = jid(0);
+        activeQueue = makeQ([jid(1), jid(2), jid(3), jid(4)]);
+        jc.setTrack(SPOTIFY_PLAYER, mkTrack(0));
+        jc.setCardOpen(true);
+        jc.setQueueOpen(true);
+        await until(() => !jc.likeLoading && !jc.queueLoading && jc.queue.length === 4);
+        requests.length = 0;
+        let steps = 0;
+        check(jc.jumpToQueueIndex(0, () => {
+            steps++;
+            return true;
+        }), 'queue jump: starts row 0 jump');
+        check(jc.queueJumping && jc.queueJumpIndex === 0, 'queue jump: exposes active target index');
+        check(jc.jumpToQueueIndex(0, () => {
+            steps++;
+            return true;
+        }), 'queue jump: double-clicking active target is a noop');
+        equal(steps, 1, 'queue jump: double-click does not issue a second Next');
+        activeCurrent = jid(1);
+        activeQueue = makeQ([jid(2), jid(3), jid(4)]);
+        jc.setTrack(SPOTIFY_PLAYER, mkTrack(1));
+        await until(() => !jc.likeLoading && !jc.queueLoading);
+        check(!jc.queueJumping && jc.queueJumpIndex === -1, 'queue jump: clears state on landing');
+        equal(apiHits(), 2, 'queue jump: fetches Like and Queue once after row 0 landing');
+
+        // b. Row 2: 3 steps, zero intermediate API hits, ignores repeated same-track updates
+        requests.length = 0;
+        steps = 0;
+        jc.jumpToQueueIndex(2, () => {
+            steps++;
+            return true;
+        });
+        equal(steps, 1, 'multi-step jump: issues step 1 immediately');
+        jc.setTrack(SPOTIFY_PLAYER, mkTrack(1)); // same track metadata update
+        await sleep(30);
+        equal(steps, 1, 'multi-step jump: ignores duplicate same-track update');
+        jc.setTrack(SPOTIFY_PLAYER, mkTrack(2)); // intermediate 1
+        equal(apiHits(), 0, 'multi-step jump: suppresses API requests on intermediate track 1');
+        await until(() => steps === 2, 500);
+        jc.setTrack(SPOTIFY_PLAYER, mkTrack(3)); // intermediate 2
+        equal(apiHits(), 0, 'multi-step jump: suppresses API requests on intermediate track 2');
+        await until(() => steps === 3, 500);
+        activeCurrent = jid(4);
+        activeQueue = makeQ([jid(5), jid(6)]);
+        jc.setTrack(SPOTIFY_PLAYER, mkTrack(4)); // landed
+        await until(() => !jc.likeLoading && !jc.queueLoading);
+        check(!jc.queueJumping && steps === 3 && apiHits() === 2,
+            `multi-step jump: lands after 3 steps with 1 Like + 1 Queue fetch (steps=${steps}, hits=${apiHits()})`);
+
+        // c. Duplicate ID in queue does not stop early on first copy
+        activeCurrent = jid(10);
+        activeQueue = makeQ([jid(11), jid(12), jid(11)]);
+        jc.setTrack(SPOTIFY_PLAYER, mkTrack(10));
+        await until(() => !jc.likeLoading && !jc.queueLoading && jc.queue.length === 3);
+        requests.length = 0;
+        steps = 0;
+        jc.jumpToQueueIndex(2, () => {
+            steps++;
+            return true;
+        });
+        jc.setTrack(SPOTIFY_PLAYER, mkTrack(11)); // first copy
+        check(jc.queueJumping, 'duplicate jump: keeps going past first matching ID');
+        await until(() => steps === 2, 500);
+        jc.setTrack(SPOTIFY_PLAYER, mkTrack(12));
+        await until(() => steps === 3, 500);
+        activeCurrent = jid(11);
+        activeQueue = makeQ([jid(13)]);
+        jc.setTrack(SPOTIFY_PLAYER, mkTrack(11)); // second copy
+        await until(() => !jc.queueJumping && !jc.likeLoading && !jc.queueLoading);
+        equal(steps, 3, 'duplicate jump: lands on exact third step');
+
+        // d. Retarget forward continues, retarget backward cancels cleanly
+        activeCurrent = jid(20);
+        activeQueue = makeQ([jid(21), jid(22), jid(23), jid(24)]);
+        jc.setTrack(SPOTIFY_PLAYER, mkTrack(20));
+        await until(() => !jc.likeLoading && !jc.queueLoading && jc.queue.length === 4);
+        steps = 0;
+        jc.jumpToQueueIndex(1, () => {
+            steps++;
+            return true;
+        });
+        jc.setTrack(SPOTIFY_PLAYER, mkTrack(21));
+        check(jc.jumpToQueueIndex(3, () => {
+            steps++;
+            return true;
+        }) && jc.queueJumpIndex === 3, 'retarget forward updates target index');
+        check(!jc.jumpToQueueIndex(0, () => {
+            steps++;
+            return true;
+        }) && !jc.queueJumping, 'retarget to already-passed row cancels jump');
+
+        // e. Closing queue, closing card, ad track, non-Spotify player, and watchdog timeout cancel
+        const runCancelCase = async (label, cancelFn) => {
+            activeCurrent = jid(30);
+            activeQueue = makeQ([jid(31), jid(32), jid(33)]);
+            jc.setTrack(SPOTIFY_PLAYER, mkTrack(30));
+            jc.setCardOpen(true);
+            jc.setQueueOpen(true);
+            await until(() => !jc.likeLoading && !jc.queueLoading && jc.queue.length === 3);
+            steps = 0;
+            jc.jumpToQueueIndex(2, () => {
+                steps++;
+                return true;
+            });
+            check(jc.queueJumping, `${label}: jump active`);
+            cancelFn(jc);
+            await sleep(30);
+            check(!jc.queueJumping && jc._jumpPaceId === 0 && jc._jumpTimeoutId === 0,
+                `${label}: cancels cleanly with zero timers`);
+        };
+        await runCancelCase('setQueueOpen(false)', c => c.setQueueOpen(false));
+        await runCancelCase('setCardOpen(false)', c => c.setCardOpen(false));
+        await runCancelCase('Spotify ad', c =>
+            c.setTrack(SPOTIFY_PLAYER, {trackId: `/com/spotify/ad/${jid(99)}`, title: 'Ad'}));
+        await runCancelCase('non-Spotify player', c =>
+            c.setTrack({busName: 'org.mpris.MediaPlayer2.vlc', desktopEntry: 'vlc'}, mkTrack(40)));
+        activeCurrent = jid(30);
+        activeQueue = makeQ([jid(31), jid(32), jid(33)]);
+        jc.setTrack(SPOTIFY_PLAYER, mkTrack(30));
+        jc.setCardOpen(true);
+        jc.setQueueOpen(true);
+        await until(() => !jc.likeLoading && !jc.queueLoading && jc.queue.length === 3);
+        jc.jumpToQueueIndex(2, () => true);
+        check(jc.queueJumping && jc._jumpTimeoutId !== 0, 'watchdog timeout: jump active with timer');
+        await sleep(160);
+        check(!jc.queueJumping && jc._jumpPaceId === 0 && jc._jumpTimeoutId === 0,
+            'watchdog timeout: cancels cleanly with zero timers');
+
+        // Replaying latest track on cancel when queue closed mid-jump syncs Like without queue fetch
+        activeCurrent = jid(50);
+        activeQueue = makeQ([jid(51), jid(52), jid(53)]);
+        jc.setTrack(SPOTIFY_PLAYER, mkTrack(50));
+        jc.setCardOpen(true);
+        jc.setQueueOpen(true);
+        await until(() => !jc.likeLoading && !jc.queueLoading && jc.queue.length === 3);
+        requests.length = 0;
+        jc.jumpToQueueIndex(2, () => true);
+        jc.setTrack(SPOTIFY_PLAYER, mkTrack(51));
+        jc.setQueueOpen(false);
+        await until(() => !jc.likeLoading);
+        check(requests.some(r => r.path === '/v1/me/library/contains') &&
+            !requests.some(r => r.path === '/v1/me/player/queue'),
+        'cancelling by closing queue syncs Like for latest track without refetching queue');
+
+        jc.destroy();
+        customHandler = origHandler;
+    }
+
     // Stale reply dropped when track switches mid-request
     containsResp = [true];
     let heldMsg = null;

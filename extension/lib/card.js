@@ -143,7 +143,7 @@ class HippocreneFlatButton extends St.Button {
 // height. Arabic and other scripts with tall lines need their natural height,
 // or the second line is cut off.
 const QueueRow = GObject.registerClass(
-class HippocreneQueueRow extends FlatBox {
+class HippocreneQueueRow extends FlatButton {
     vfunc_get_preferred_height(forWidth) {
         const [, natural] = super.vfunc_get_preferred_height(forWidth);
         return [natural, natural];
@@ -455,6 +455,8 @@ export class Card extends Emitter {
         // arrives fills its rows without rebuilding the list.
         this._queueSlots = new Map();
         this._queueTextures = new WeakMap();
+        this._queueRows = [];
+        this._queueRendered = null;
         // Lyrics: the client and the drawer are built only once a client is set.
         this._lyrics = null;
         this._lineIndexAt = null;
@@ -1015,6 +1017,7 @@ export class Card extends Emitter {
             return;
         this._shown = shown;
         if (!shown) {
+            this._spotify?.cancelQueueJump?.(false);
             this._stopTick();
             this._bar.setShown(false);
             this._playIcon?.setShown(false);
@@ -1297,6 +1300,7 @@ export class Card extends Emitter {
                 canPrevious: this._model.can.previous,
             });
             if (dir !== 0) {
+                this._spotify?.cancelQueueJump?.();
                 const [cx, cy] = _centre(this._coverBin);
                 this.emit('ripple', cx, cy, 1);
                 if (dir > 0)
@@ -1512,7 +1516,7 @@ export class Card extends Emitter {
         if (textSig !== this._textSig) {
             const hadTrack = this._textSig !== '';
             this._textSig = textSig;
-            if (allowSlide && hadTrack && textSig !== '' &&
+            if (allowSlide && !this._spotify?.queueJumping && hadTrack && textSig !== '' &&
                 this._shown && this._root.mapped && _animated())
                 this._startTextSlide(model.direction);
             else if (this._textSlide)
@@ -1576,6 +1580,8 @@ export class Card extends Emitter {
             this._syncRows();
         if (this._outputOpen)
             this._syncOutputRows();
+        if (this._queueOpen)
+            this._syncQueueRowStates();
         this._syncSpotify();
         this._cover.setPlaying(model.playing && this._shown);
         this._clockUpdate();
@@ -1590,6 +1596,7 @@ export class Card extends Emitter {
     _onBarSeekRequested(_bar, fraction) {
         if (this._destroyed || !this._model)
             return;
+        this._spotify?.cancelQueueJump?.();
         this._model.seekTo(fraction * this._model.lengthUs);
         this._bar.refresh();
         this._clockUpdate();
@@ -1598,8 +1605,10 @@ export class Card extends Emitter {
     }
 
     _onBarStepRequested(_bar, seconds) {
-        if (!this._destroyed)
+        if (!this._destroyed) {
+            this._spotify?.cancelQueueJump?.();
             this._model?.seekBy(seconds * 1e6);
+        }
     }
 
     _onBarDragUpdated(_bar, fraction) {
@@ -1676,6 +1685,7 @@ export class Card extends Emitter {
     }
 
     _onPlay() {
+        this._spotify?.cancelQueueJump?.();
         const starting = !this._model.playing;
         this._model.togglePlay();
         this._pulsePlayRing(starting);
@@ -1780,6 +1790,7 @@ export class Card extends Emitter {
     }
 
     _skip(button, action) {
+        this._spotify?.cancelQueueJump?.();
         action();
         const [x, y] = _centre(button);
         this.emit('ripple', x, y, 0.8);
@@ -2039,6 +2050,8 @@ export class Card extends Emitter {
     }
 
     _unlinkSpotify() {
+        this._queueRows = [];
+        this._queueRendered = null;
         if (!this._spotifyLink)
             return;
         const [spotify, links] = this._spotifyLink;
@@ -2424,24 +2437,38 @@ export class Card extends Emitter {
         this._queueDrawer.set_height(-1);
         this._queueBox.destroy_all_children();
         this._queueSlots.clear();
+        this._queueRows = [];
+        this._queueRendered = null;
         this._emitResized();
     }
 
     _syncQueueRows() {
         if (!this._queueOpen || this._destroyed)
             return;
+        const sp = this._spotify;
+        const items = sp?.queue ?? [];
+        const loading = Boolean(sp?.queueLoading);
+        const waiting = Boolean(sp?.queueWaiting);
+        const status = sp?.statusMessage ?? '';
+        const done = this._queueRendered;
+        if (done && done.items === items && done.loading === loading &&
+            done.waiting === waiting && done.status === status) {
+            this._syncQueueRowStates();
+            return;
+        }
         const box = this._queueBox;
         box.destroy_all_children();
         this._queueSlots.clear();
-        const sp = this._spotify;
-        const items = sp?.queue ?? [];
-        if (sp?.queueLoading && items.length === 0) {
+        this._queueRows = [];
+        this._queueRendered = {items, loading, waiting, status};
+        if (loading && items.length === 0) {
             box.add_child(new St.Label({
                 style_class: 'hippocrene-queue-empty',
                 text: _('Loading queue…'),
                 x_expand: true,
             }));
         } else if (items.length > 0) {
+            const canNext = Boolean(this._model?.can?.next && sp?.available);
             items.forEach((item, i) => {
                 const cover = this._queueCoverSlot(item, i);
                 const lines = [[item.title, 'hippocrene-queue-title'], [item.subtitle, 'hippocrene-queue-sub']]
@@ -2458,24 +2485,34 @@ export class Card extends Emitter {
                         return label;
                     });
                 const col = _box({vertical: true, x_expand: true, clip_to_allocation: true}, lines);
+                const content = _box({
+                    style_class: 'hippocrene-queue-row-content',
+                    x_expand: true,
+                    x_align: Clutter.ActorAlign.FILL,
+                }, [cover, col]);
                 const row = new QueueRow({
                     style_class: 'hippocrene-queue-row',
                     x_expand: true,
-                    reactive: true,
-                    track_hover: true,
+                    x_align: Clutter.ActorAlign.FILL,
+                    reactive: canNext,
+                    can_focus: canNext,
+                    track_hover: canNext,
+                    accessible_name: item.subtitle ? `${item.title} — ${item.subtitle}` : item.title,
+                    child: content,
                 });
-                row.add_child(cover);
-                row.add_child(col);
+                row.connect('clicked', () => this._onQueueRowClicked(i, row));
                 box.add_child(row);
+                this._queueRows.push(row);
                 // A new child takes its parent's direction, so this comes last.
                 for (const label of lines)
                     _text(label, label.text, true);
             });
+            this._syncQueueRowStates();
         } else {
             let text = _('Queue is empty');
-            if (sp?.statusMessage)
-                text = _translateSpotifyStatus(sp.statusMessage);
-            else if (sp?.queueWaiting)
+            if (status)
+                text = _translateSpotifyStatus(status);
+            else if (waiting)
                 text = _('Spotify hasn’t shared this queue yet');
             box.add_child(new St.Label({
                 style_class: 'hippocrene-queue-empty',
@@ -2498,6 +2535,35 @@ export class Card extends Emitter {
             this._queueDrawer.set_height(-1);
         }
         this._emitResized();
+    }
+
+    _syncQueueRowStates() {
+        const canNext = Boolean(this._model?.can?.next && this._spotify?.available);
+        const target = this._spotify?.queueJumpIndex ?? -1;
+        for (let i = 0; i < this._queueRows.length; i++) {
+            const row = this._queueRows[i];
+            _set(row, 'reactive', canNext);
+            _set(row, 'can_focus', canNext);
+            _set(row, 'track_hover', canNext);
+            if (i === target)
+                row.add_style_class_name('hippocrene-queue-row-target');
+            else
+                row.remove_style_class_name('hippocrene-queue-row-target');
+        }
+    }
+
+    _onQueueRowClicked(index, row) {
+        if (this._destroyed || !this._shown || !this._queueOpen ||
+            !this._model?.can?.next || !this._spotify?.available)
+            return;
+        const [x, y] = _centre(row);
+        this.emit('ripple', x, y, 0.8);
+        this._spotify.jumpToQueueIndex?.(index, () => {
+            if (this._destroyed || !this._shown || !this._model?.can?.next)
+                return false;
+            this._model.next();
+            return true;
+        });
     }
 
     // A rounded square with the row's number, which the cover replaces once it
@@ -3489,6 +3555,7 @@ export class Card extends Emitter {
         };
         row.actor.add_child(button);
         button.connect('clicked', () => {
+            this._spotify?.cancelQueueJump?.();
             this._sources.select(entry.key);
             const [x, y] = _centre(button);
             this.emit('ripple', x, y, 1);
@@ -3680,6 +3747,8 @@ export class Card extends Emitter {
         }
         this._rows.clear();
         this._outputRows.clear();
+        this._queueRows = [];
+        this._queueRendered = null;
         this._lyricsLines = [];
         this._lyricsRows = [];
         this._lyricsRendered = null;

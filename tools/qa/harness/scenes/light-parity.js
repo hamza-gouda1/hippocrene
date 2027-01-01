@@ -359,15 +359,15 @@ export default async function ({wait, shot}) {
             `liquid surrounds Arabic lyrics drawer (${liqH} vs ${cardH})`);
         await shot('arabic-lyrics');
 
-        // Open Spotify Up next queue drawer & verify read-only hoverable rows + RTL row.
+        // Open Spotify Up next queue drawer & verify interactive hoverable rows + RTL row.
         card._queueToggle.emit('clicked', 0);
         await wait(900);
         const queueRows = card._queueBox.get_children();
         expect(card._queueOpen && !card._lyricsOpen && queueRows.length === 4,
             `Up next queue opened with 4 rows (${queueRows.length})`);
-        expect(queueRows.every(r => !(r instanceof St.Button) && r.track_hover === true),
-            'queue rows are non-button and support hover');
-        const [, arSub] = queueRows[1].get_child_at_index(1).get_children();
+        expect(queueRows.every(r => r instanceof St.Button && r.reactive && r.can_focus && r.track_hover === true),
+            'queue rows are interactive buttons and support hover');
+        const [, arSub] = queueRows[1].get_child().get_child_at_index(1).get_children();
         expect(arSub && arSub.y + arSub.height <= arSub.get_parent().height + 0.5,
             'Arabic queue subtitle is not clipped');
         await shot('spotify-queue');

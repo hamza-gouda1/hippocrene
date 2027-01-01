@@ -68,6 +68,113 @@ export function isSpotifyPlayer(player) {
     return entry === 'spotify' || entry === 'com.spotify.client';
 }
 
+export function isSpotifyAd(track) {
+    if (!track || typeof track !== 'object')
+        return false;
+    const rawId = typeof track.trackId === 'string' ? track.trackId.trim() : '';
+    return rawId.startsWith('/com/spotify/ad/') || rawId.startsWith('spotify:ad:');
+}
+
+export function extractSpotifyItemId(track) {
+    if (!track || typeof track !== 'object')
+        return '';
+    const rawId = typeof track.trackId === 'string' ? track.trackId.trim() : '';
+    if (rawId) {
+        const m = /^(?:\/com\/spotify\/(?:track|episode)\/|\/org\/mpris\/MediaPlayer2\/Track\/|spotify:(?:track|episode):)([A-Za-z0-9]{22})$/.exec(rawId);
+        if (m)
+            return m[1];
+        if (rawId.startsWith('/com/spotify/') ||
+            rawId.startsWith('/org/mpris/MediaPlayer2/') ||
+            rawId.startsWith('spotify:'))
+            return '';
+    }
+    const rawUrl = typeof track.url === 'string' ? track.url.trim() : '';
+    const urlMatch = /^https:\/\/open\.spotify\.com\/(?:track|episode)\/([A-Za-z0-9]{22})(?:[?#].*)?$/.exec(rawUrl);
+    return urlMatch ? urlMatch[1] : '';
+}
+
+export function queueJumpTrackKey(track) {
+    if (!track || typeof track !== 'object')
+        return '';
+    const id = extractSpotifyItemId(track);
+    if (id)
+        return id;
+    for (const field of [track.trackId, track.url, track.title]) {
+        const v = typeof field === 'string' ? field.trim() : '';
+        if (v)
+            return v;
+    }
+    return '';
+}
+
+export function planQueueJump(queue, index, currentTrackKey = '') {
+    if (!Array.isArray(queue) || !Number.isInteger(index) ||
+        index < 0 || index >= Math.min(queue.length, MAX_QUEUE_ITEMS))
+        return null;
+    const item = queue[index];
+    if (!item || typeof item !== 'object')
+        return null;
+    const targetId = typeof item.id === 'string' ? item.id : '';
+    const hasEarlierDuplicate = Boolean(targetId) &&
+        queue.slice(0, index).some(q => q?.id === targetId);
+    return {
+        targetIndex: index,
+        targetId,
+        stepsTotal: index + 1,
+        stepsRemaining: index + 1,
+        stepsTaken: 0,
+        matchById: Boolean(targetId) && !hasEarlierDuplicate,
+        lastTrackKey: typeof currentTrackKey === 'string' ? currentTrackKey : '',
+    };
+}
+
+export function advanceQueueJump(state, nextTrackKey) {
+    if (!state || typeof nextTrackKey !== 'string' || !nextTrackKey ||
+        nextTrackKey === state.lastTrackKey)
+        return {status: 'wait', state};
+    const stepsTaken = state.stepsTaken + 1;
+    const stepsRemaining = state.stepsRemaining - 1;
+    const nextState = {
+        ...state,
+        stepsTaken,
+        stepsRemaining,
+        lastTrackKey: nextTrackKey,
+    };
+    const landed = stepsRemaining <= 0 ||
+        (state.matchById && nextTrackKey === state.targetId);
+    return {status: landed ? 'done' : 'step', state: nextState};
+}
+
+export function retargetQueueJump(state, queue, newIndex) {
+    if (!state || !Array.isArray(queue) || !Number.isInteger(newIndex))
+        return {action: 'cancel', state: null};
+    if (newIndex === state.targetIndex)
+        return {action: 'noop', state};
+    if (newIndex < 0 || newIndex >= Math.min(queue.length, MAX_QUEUE_ITEMS))
+        return {action: 'cancel', state: null};
+    const wantedSteps = newIndex + 1;
+    const remaining = wantedSteps - state.stepsTaken;
+    if (remaining <= 0)
+        return {action: 'cancel', state: null};
+    const item = queue[newIndex];
+    if (!item || typeof item !== 'object')
+        return {action: 'cancel', state: null};
+    const targetId = typeof item.id === 'string' ? item.id : '';
+    const hasEarlierDuplicate = Boolean(targetId) &&
+        queue.slice(state.stepsTaken, newIndex).some(q => q?.id === targetId);
+    return {
+        action: 'continue',
+        state: {
+            ...state,
+            targetIndex: newIndex,
+            targetId,
+            stepsTotal: wantedSteps,
+            stepsRemaining: remaining,
+            matchById: Boolean(targetId) && !hasEarlierDuplicate,
+        },
+    };
+}
+
 export function extractSpotifyTrack(track) {
     if (!track || typeof track !== 'object')
         return null;

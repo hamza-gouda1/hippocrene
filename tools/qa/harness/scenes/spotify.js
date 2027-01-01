@@ -56,6 +56,20 @@ export default async function ({wait, shot}) {
         return art.save_to_bufferv('png', [], [])[1];
     });
 
+    const qId = i => `q${String(i).padStart(21, '0')}`;
+    const playlist = ['1111111111111111111111', ...Array.from({length: 14}, (_, i) => qId(i))];
+    let currentTrackId = playlist[0];
+    let jumpSimActive = false;
+    const makeQueueItem = i => ({
+        id: qId(i),
+        uri: `spotify:track:${qId(i)}`,
+        type: 'track',
+        name: i === 2 ? 'ضوء آخر الليل' : `Upcoming Track ${i + 1}`,
+        artists: [{name: i === 2 ? 'شارع البحر' : `Artist ${i + 1}`}],
+        // The last row has no art, so it keeps its number.
+        album: {images: i === 11 ? [] : [{url: `${origin}/image/${i % 4}`, width: 64, height: 64}]},
+    });
+
     const requests = [];
     let containsResp = [false];
     let likeStatus = 200;
@@ -82,19 +96,13 @@ export default async function ({wait, shot}) {
             return;
         }
         if (path === '/v1/me/player/queue') {
-            const queue = Array.from({length: 14}, (_, i) => ({
-                id: `q${i}`,
-                uri: `spotify:track:q${i}`,
-                type: 'track',
-                name: i === 2 ? 'ضوء آخر الليل' : `Upcoming Track ${i + 1}`,
-                artists: [{name: i === 2 ? 'شارع البحر' : `Artist ${i + 1}`}],
-                // The last row has no art, so it keeps its number.
-                album: {images: i === 11 ? [] : [{url: `${origin}/image/${i % 4}`, width: 64, height: 64}]},
-            }));
+            const curIdx = playlist.indexOf(currentTrackId);
+            const start = curIdx >= 0 ? curIdx : 0;
+            const queue = Array.from({length: 14 - start}, (_, offset) => makeQueueItem(start + offset));
             msg.set_status(200, null);
             msg.set_response('application/json', Soup.MemoryUse.COPY,
                 new TextEncoder().encode(JSON.stringify({
-                    currently_playing: {id: '1111111111111111111111', type: 'track'}, queue,
+                    currently_playing: {id: currentTrackId, type: 'track'}, queue,
                 })));
             return;
         }
@@ -227,16 +235,17 @@ export default async function ({wait, shot}) {
             requests.some(r => r.method === 'PUT' && r.path === '/v1/me/library'),
         'Like burst settles cleanly with all sparks hidden and PUT recorded');
 
-        // 4. Expand Up next queue -> shows bounded read-only items inside liquid
+        // 4. Expand Up next queue -> shows bounded interactive items inside liquid
         requests.length = 0;
         card._queueToggle.emit('clicked', 0);
         await wait(800);
         const queueRows = card._queueBox.get_children();
         expect(card._queueOpen && card._queueDrawer.visible && queueRows.length === 12,
-            `queue opens with 12 read-only items (${queueRows.length})`);
-        expect(queueRows.every(r => !(r instanceof St.Button)),
-            'queue rows are non-interactive read-only rows');
-        const slotOf = row => row.get_first_child()?.get_first_child();
+            `queue opens with 12 interactive items (${queueRows.length})`);
+        expect(queueRows.every(r => r instanceof St.Button && r.reactive && r.can_focus && r.track_hover),
+            'queue rows are focusable hoverable buttons');
+        const contentOf = row => row.get_child();
+        const slotOf = row => contentOf(row)?.get_first_child()?.get_first_child();
         const withArt = queueRows.filter(row => !(slotOf(row) instanceof St.Label));
         expect(withArt.length === 11 && slotOf(queueRows[11]) instanceof St.Label &&
             slotOf(queueRows[11]).text === '12',
@@ -244,13 +253,13 @@ export default async function ({wait, shot}) {
         expect(spotify._covers.size === 4 &&
             requests.filter(r => r.path.startsWith('/image/')).length === 4,
         'each album cover is fetched once and shared by its rows');
-        const [arTitle, arSub] = queueRows[2].get_child_at_index(1).get_children();
+        const [arTitle, arSub] = contentOf(queueRows[2]).get_child_at_index(1).get_children();
         expect(arSub && arSub.y + arSub.height <= arSub.get_parent().height + 0.5,
             `an Arabic row shows its second line (${arSub?.y}+${arSub?.height} in ${arSub?.get_parent().height})`);
         expect([arTitle, arSub].every(l => l.clutter_text.line_alignment === Pango.Alignment.RIGHT &&
             l.get_text_direction() === Clutter.TextDirection.RTL),
         'Arabic queue lines run right to left from the right edge');
-        const [slotW, slotH] = queueRows[0].get_first_child().get_size();
+        const [slotW, slotH] = contentOf(queueRows[0]).get_first_child().get_size();
         expect(Math.abs(slotW - slotH) < 0.5 && slotW > 0, `queue covers are square (${slotW}x${slotH})`);
         expect(requests.some(r => r.path === '/v1/me/player/queue'),
             'expanding Up next queries /v1/me/player/queue');
@@ -259,6 +268,97 @@ export default async function ({wait, shot}) {
         expect(liqCard && Math.abs(liqCard.height - cardSize[1]) <= 2,
             `liquid expands cleanly around open queue (${liqCard?.height} vs ${cardSize[1]})`);
         await shot('spotify-queue-open');
+
+        // 4b. Clicking queue rows steps via MPRIS Next, highlights target, suppresses
+        // intermediate API requests, cancels on drawer close, and disables when CanGoNext=false.
+        const origOnMethod = spotifyPlayer._onMethod.bind(spotifyPlayer);
+        const pendingTimers = new Set();
+        spotifyPlayer._onMethod = (iface, method, params, invocation) => {
+            origOnMethod(iface, method, params, invocation);
+            if (jumpSimActive && method === 'Next') {
+                const idx = playlist.indexOf(currentTrackId);
+                if (idx >= 0 && idx + 1 < playlist.length) {
+                    const nextId = playlist[idx + 1];
+                    let tid = 0;
+                    tid = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 25, () => {
+                        pendingTimers.delete(tid);
+                        if (jumpSimActive) {
+                            currentTrackId = nextId;
+                            const item = makeQueueItem(idx);
+                            spotifyPlayer.set('Metadata', spotifyMeta(
+                                `/com/spotify/track/${nextId}`, item.name, item.artists[0].name, sea));
+                        }
+                        return GLib.SOURCE_REMOVE;
+                    });
+                    pendingTimers.add(tid);
+                }
+            }
+        };
+        const countNext = start => spotifyPlayer.calls.slice(start).filter(c => c.method === 'Next').length;
+        const countApi = start => requests.slice(start).filter(r =>
+            r.path === '/v1/me/library/contains' || r.path === '/v1/me/player/queue').length;
+        jumpSimActive = true;
+
+        // Click row 0 -> 1 Next, lands on q0.
+        let callsAt = spotifyPlayer.calls.length;
+        let reqsAt = requests.length;
+        card._queueRows[0].emit('clicked', 0);
+        for (let i = 0; i < 60 && (spotify.queueJumping || spotify.queueLoading || spotify.likeLoading); i++)
+            await wait(25);
+        expect(countNext(callsAt) === 1 && currentTrackId === qId(0) && !spotify.queueJumping,
+            `clicking row 0 steps once to ${qId(0)} (next=${countNext(callsAt)}, cur=${currentTrackId})`);
+        expect(countApi(reqsAt) === 2, `row 0 triggers 1 Like + 1 Queue fetch (${countApi(reqsAt)})`);
+
+        // Click row 2 -> 3 Next calls, target highlight while stepping, zero intermediate API hits.
+        callsAt = spotifyPlayer.calls.length;
+        reqsAt = requests.length;
+        card._queueRows[2].emit('clicked', 0);
+        const markedOnStart = spotify.queueJumping &&
+            card._queueRows[2].has_style_class_name('hippocrene-queue-row-target');
+        expect(markedOnStart, 'clicking row 2 highlights it while stepping');
+        for (let i = 0; i < 80 && (spotify.queueJumping || spotify.queueLoading || spotify.likeLoading); i++)
+            await wait(25);
+        expect(countNext(callsAt) === 3 && currentTrackId === qId(3) && !spotify.queueJumping,
+            `clicking row 2 steps 3 times to ${qId(3)} (next=${countNext(callsAt)}, cur=${currentTrackId})`);
+        expect(countApi(reqsAt) === 2,
+            `multi-step jump makes only 1 Like + 1 Queue fetch (${countApi(reqsAt)})`);
+        expect(!card._queueRows.some(r => r.has_style_class_name('hippocrene-queue-row-target')),
+            'target highlight clears after landing');
+
+        // Closing the queue drawer mid-jump cancels cleanly.
+        card._queueRows[3].emit('clicked', 0);
+        await wait(10);
+        card._queueToggle.emit('clicked', 0);
+        await wait(350);
+        expect(!spotify.queueJumping && spotify._jumpPaceId === 0 && spotify._jumpTimeoutId === 0,
+            'closing queue drawer mid-jump cancels stepping and clears timers');
+
+        // Reopen and verify CanGoNext=false disables rows cleanly.
+        card._queueToggle.emit('clicked', 0);
+        await wait(500);
+        spotifyPlayer.set('CanGoNext', new GLib.Variant('b', false));
+        await wait(300);
+        expect(card._queueRows.length > 0 &&
+            card._queueRows.every(r => !r.reactive && !r.can_focus && !r.track_hover),
+        'CanGoNext=false disables queue rows');
+        callsAt = spotifyPlayer.calls.length;
+        card._queueRows[0].emit('clicked', 0);
+        await wait(150);
+        expect(countNext(callsAt) === 0, 'clicking queue row while CanGoNext=false sends no Next');
+        spotifyPlayer.set('CanGoNext', new GLib.Variant('b', true));
+        await wait(300);
+        expect(card._queueRows.every(r => r.reactive && r.can_focus && r.track_hover),
+            'restoring CanGoNext=true re-enables queue rows');
+
+        jumpSimActive = false;
+        spotifyPlayer._onMethod = origOnMethod;
+        for (const tid of pendingTimers) {
+            try {
+                GLib.Source.remove(tid);
+            } catch (_e) {
+                // Already fired.
+            }
+        }
 
         // 5. Hiding on advert, episode, and non-Spotify player
         spotifyPlayer.set('Metadata', spotifyMeta(

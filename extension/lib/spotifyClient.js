@@ -6,8 +6,9 @@ import GLib from 'gi://GLib';
 
 import {
     MAX_LIKE_CACHE, MAX_QUEUE_ITEMS, QUEUE_COVER_PX, SPOTIFY_API_ORIGIN, SPOTIFY_IMAGE_ORIGIN,
-    extractSpotifyTrack, isSpotifyPlayer, isTokenFresh, isValidClientId,
-    parseQueueResponse, parseRetryAfterMs, parseSpotifyError, queueCurrentId,
+    advanceQueueJump, extractSpotifyTrack, isSpotifyAd, isSpotifyPlayer, isTokenFresh,
+    isValidClientId, parseQueueResponse, parseRetryAfterMs, parseSpotifyError,
+    planQueueJump, queueCurrentId, queueJumpTrackKey, retargetQueueJump,
 } from './spotifyLogic.js';
 
 // Spotify's covers come at 64, 300 and 640 px. Up to 300 px they decode in the
@@ -18,6 +19,11 @@ const QUEUE_INLINE_PIXELS = 320 * 320;
 // after the player does. Until then the queue comes back for the wrong track,
 // or empty, so it is asked for again after these delays.
 const QUEUE_RETRY_MS = Object.freeze([1000, 2000, 4000]);
+
+// Brief gap between consecutive MPRIS Next calls during a multi-row queue jump,
+// and the maximum wait for each track-change signal before aborting.
+const QUEUE_JUMP_PACE_MS = 120;
+const QUEUE_JUMP_TIMEOUT_MS = 2000;
 
 /**
  * Runtime Spotify client for the Shell card. Performs zero network requests,
@@ -34,6 +40,8 @@ export class SpotifyClient {
         imageOrigins = [SPOTIFY_IMAGE_ORIGIN],
         artwork = null,
         queueRetryMs = QUEUE_RETRY_MS,
+        jumpPaceMs = QUEUE_JUMP_PACE_MS,
+        jumpTimeoutMs = QUEUE_JUMP_TIMEOUT_MS,
         now = () => Date.now(),
     } = {}) {
         this._settings = settings;
@@ -51,6 +59,13 @@ export class SpotifyClient {
         this._coverGen = 0;
         this._queueRetryMs = queueRetryMs;
         this._queueRetryId = 0;
+        this._jumpPaceMs = jumpPaceMs;
+        this._jumpTimeoutMs = jumpTimeoutMs;
+        this._jump = null;
+        this._jumpStepFn = null;
+        this._jumpPaceId = 0;
+        this._jumpTimeoutId = 0;
+        this._jumpLatest = null;
         this._now = now;
 
         this._listeners = new Map();
@@ -156,6 +171,14 @@ export class SpotifyClient {
         return this._queueWaiting;
     }
 
+    get queueJumping() {
+        return this._jump !== null;
+    }
+
+    get queueJumpIndex() {
+        return this._jump ? this._jump.targetIndex : -1;
+    }
+
     get statusMessage() {
         return this._statusMessage;
     }
@@ -179,6 +202,7 @@ export class SpotifyClient {
         this._clientId = nextId;
         this._sessionGen++;
         this._bundle = null;
+        this.cancelQueueJump(false);
         this._cancelRequests();
         this._wipeTransient();
         this._emit('changed');
@@ -189,6 +213,7 @@ export class SpotifyClient {
         this._connected = nextConnected;
         this._sessionGen++;
         this._sessionExpired = false;
+        this.cancelQueueJump(false);
         this._cancelRequests();
         this._wipeSession();
         if (!nextConnected)
@@ -209,6 +234,7 @@ export class SpotifyClient {
         this._burst = false;
         if (!nextOpen) {
             this._queueOpen = false;
+            this.cancelQueueJump(false);
             this._cancelRequests();
             this._releaseCovers(true);
             this._emit('changed');
@@ -227,6 +253,7 @@ export class SpotifyClient {
             return;
         this._queueOpen = nextOpen;
         if (!nextOpen) {
+            this.cancelQueueJump(true);
             this._cancelQueue();
             this._releaseCovers(false);
             this._emit('changed');
@@ -238,14 +265,124 @@ export class SpotifyClient {
             this._emit('changed');
     }
 
+    jumpToQueueIndex(index, stepFn) {
+        if (this._destroyed || !this.available || !this._cardOpen ||
+            !this._queueOpen || typeof stepFn !== 'function')
+            return false;
+        if (this._jump) {
+            const retarget = retargetQueueJump(this._jump, this._queue, index);
+            if (retarget.action === 'noop')
+                return true;
+            if (retarget.action === 'cancel') {
+                this.cancelQueueJump(true);
+                return false;
+            }
+            this._jump = retarget.state;
+            this._jumpStepFn = stepFn;
+            this._emit('changed');
+            return true;
+        }
+        const plan = planQueueJump(this._queue, index, this._track?.id ?? '');
+        if (!plan)
+            return false;
+        this._jump = plan;
+        this._jumpStepFn = stepFn;
+        this._jumpLatest = null;
+        this._emit('changed');
+        return this._issueQueueJumpStep();
+    }
+
+    _issueQueueJumpStep() {
+        if (this._destroyed || !this._jump || !this._jumpStepFn)
+            return false;
+        // Arm the watchdog before calling stepFn so a synchronous track-change
+        // callback can clear or replace it cleanly without being overwritten.
+        this._clearJumpTimers();
+        this._jumpTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this._jumpTimeoutMs, () => {
+            this._jumpTimeoutId = 0;
+            this.cancelQueueJump(true);
+            return GLib.SOURCE_REMOVE;
+        });
+        let ok = true;
+        try {
+            ok = this._jumpStepFn() !== false;
+        } catch (_e) {
+            ok = false;
+        }
+        if (!ok) {
+            this.cancelQueueJump(true);
+            return false;
+        }
+        return true;
+    }
+
+    _clearJumpTimers() {
+        if (this._jumpPaceId) {
+            GLib.Source.remove(this._jumpPaceId);
+            this._jumpPaceId = 0;
+        }
+        if (this._jumpTimeoutId) {
+            GLib.Source.remove(this._jumpTimeoutId);
+            this._jumpTimeoutId = 0;
+        }
+    }
+
+    cancelQueueJump(replayLatest = true) {
+        if (!this._jump && !this._jumpPaceId && !this._jumpTimeoutId)
+            return;
+        this._clearJumpTimers();
+        const latest = this._jumpLatest;
+        this._jump = null;
+        this._jumpStepFn = null;
+        this._jumpLatest = null;
+        if (replayLatest && latest && !this._destroyed) {
+            const prevId = this._track?.id ?? null;
+            this.setTrack(latest.player, latest.track);
+            if ((this._track?.id ?? null) === prevId)
+                this._emit('changed');
+        } else if (!this._destroyed) {
+            this._emit('changed');
+        }
+    }
+
     setTrack(player, track) {
         if (this._destroyed)
             return;
+        let finishedJump = false;
+        if (this._jump) {
+            if (!isSpotifyPlayer(player) || isSpotifyAd(track) ||
+                (player?.can && player.can.next === false)) {
+                this.cancelQueueJump(false);
+            } else {
+                this._playing = player?.status === 'Playing';
+                this._jumpLatest = {player, track};
+                const res = advanceQueueJump(this._jump, queueJumpTrackKey(track));
+                if (res.status === 'wait')
+                    return;
+                if (res.status === 'step') {
+                    this._clearJumpTimers();
+                    this._jump = res.state;
+                    this._jumpPaceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, this._jumpPaceMs, () => {
+                        this._jumpPaceId = 0;
+                        this._issueQueueJumpStep();
+                        return GLib.SOURCE_REMOVE;
+                    });
+                    return;
+                }
+                this._clearJumpTimers();
+                this._jump = null;
+                this._jumpStepFn = null;
+                this._jumpLatest = null;
+                finishedJump = true;
+            }
+        }
         const playing = player?.status === 'Playing';
         const resumed = playing && !this._playing;
         this._playing = playing;
         const next = isSpotifyPlayer(player) ? extractSpotifyTrack(track) : null;
         if ((next?.id ?? null) === (this._track?.id ?? null)) {
+            if (finishedJump)
+                this._emit('changed');
             // Spotify's servers drop a session that stays paused, and the queue
             // comes back empty until it plays again, so ask once it does.
             if (resumed && this._queueWaiting && this._cardOpen && this._queueOpen)
@@ -699,6 +836,7 @@ export class SpotifyClient {
     }
 
     _wipeSession() {
+        this.cancelQueueJump(false);
         this._wipeTransient();
         this._bundle = null;
         this._likeCache.clear();
@@ -710,6 +848,7 @@ export class SpotifyClient {
             return;
         this._destroyed = true;
         this._sessionGen++;
+        this.cancelQueueJump(false);
         this._cancelRequests();
         this._wipeSession();
         this._releaseOwnedTransport();
