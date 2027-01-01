@@ -285,6 +285,7 @@ export class SpotifyClient {
         const plan = planQueueJump(this._queue, index, this._track?.id ?? '');
         if (!plan)
             return false;
+        this._cancelQueue();
         this._jump = plan;
         this._jumpStepFn = stepFn;
         this._jumpLatest = null;
@@ -544,7 +545,7 @@ export class SpotifyClient {
                 path: '/v1/me/player/queue',
                 cancellable: cancel,
             });
-            if (this._isStaleQueue(gen, target.id) || !this._cardOpen || !this._queueOpen)
+            if (this._isStaleQueue(gen, target.id) || this._jump || !this._cardOpen || !this._queueOpen)
                 return;
             if (resp.status !== 200) {
                 const err = parseSpotifyError(resp.status, resp.bodyText);

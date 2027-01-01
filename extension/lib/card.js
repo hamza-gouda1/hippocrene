@@ -2977,13 +2977,16 @@ export class Card extends Emitter {
         case 'synced':
         case 'plain': {
             const synced = state === 'synced';
-            const canSeekNow = Boolean(this._model?.can?.seek);
+            const canSeekNow = Boolean(this._model?.can?.seek && this._lyricSeekUs);
             for (let i = 0; i < lines.length; i++) {
                 const {ms, text} = lines[i];
                 const rtl = Boolean(text) && _direction(text) === Clutter.TextDirection.RTL;
-                const canClick = synced && Boolean(text) &&
+                const canClick = synced && Boolean(this._lyricSeekUs) && Boolean(text) &&
                     typeof ms === 'number' && Number.isFinite(ms) && ms >= 0;
                 const seekable = canClick && canSeekNow;
+                const targetUs = canClick
+                    ? this._lyricSeekUs(lines, i, this._model?.lengthUs ?? 0)
+                    : null;
                 const row = new LyricsRow({
                     style_class: [
                         'hippocrene-lyrics-row',
@@ -2995,7 +2998,7 @@ export class Card extends Emitter {
                     reactive: seekable,
                     can_focus: seekable,
                     track_hover: seekable,
-                    accessible_name: canClick ? `${formatTime(ms * 1000)}, ${text}` : '',
+                    accessible_name: targetUs !== null ? `${formatTime(targetUs)}, ${text}` : '',
                     // Explicit LTR container keeps row layout deterministic
                     // even when the Shell UI itself runs in RTL.
                     text_direction: Clutter.TextDirection.LTR,
@@ -3057,7 +3060,8 @@ export class Card extends Emitter {
     }
 
     _syncLyricsSeekable() {
-        const canSeek = Boolean(this._model?.can?.seek && this._lyrics?.state === 'synced');
+        const canSeek = Boolean(this._model?.can?.seek && this._lyrics?.state === 'synced' &&
+            this._lyricSeekUs);
         for (let i = 0; i < this._lyricsRows.length; i++) {
             const row = this._lyricsRows[i];
             const seekable = canSeek && Boolean(this._lyricsLineCanClick[i]);

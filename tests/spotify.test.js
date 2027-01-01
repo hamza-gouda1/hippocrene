@@ -1003,6 +1003,41 @@ async function main() {
             !requests.some(r => r.path === '/v1/me/player/queue'),
         'cancelling by closing queue syncs Like for latest track without refetching queue');
 
+        // Starting a jump cancels any in-flight _fetchQueue() so its late reply cannot
+        // overwrite the queue snapshot or shift row indices mid-jump.
+        activeCurrent = jid(60);
+        activeQueue = makeQ([jid(61), jid(62), jid(63)]);
+        jc.setTrack(SPOTIFY_PLAYER, mkTrack(60));
+        jc.setCardOpen(true);
+        jc.setQueueOpen(true);
+        await until(() => !jc.likeLoading && !jc.queueLoading && jc.queue.length === 3);
+        let heldQueueMsg = null;
+        const jumpHandler = customHandler;
+        customHandler = (srv, msg, path, q, rec) => {
+            if (path === '/v1/me/player/queue') {
+                heldQueueMsg = msg;
+                holdMsg(srv, msg);
+                return true;
+            }
+            return jumpHandler(srv, msg, path, q, rec);
+        };
+        jc.setQueueOpen(false);
+        jc.setQueueOpen(true);
+        await until(() => heldQueueMsg !== null);
+        jc.jumpToQueueIndex(1, () => true);
+        heldQueueMsg.set_status(200, null);
+        heldQueueMsg.set_response('application/json', Soup.MemoryUse.COPY,
+            new TextEncoder().encode(JSON.stringify({
+                currently_playing: {id: jid(60), type: 'track'},
+                queue: makeQ([jid(91), jid(92)]),
+            })));
+        releaseMsg(mainServer, heldQueueMsg);
+        await sleep(40);
+        equal(jc.queue.map(i => i.id), [jid(61), jid(62), jid(63)],
+            'in-flight queue reply does not overwrite queue snapshot during jump');
+        jc.cancelQueueJump(false);
+        customHandler = jumpHandler;
+
         jc.destroy();
         customHandler = origHandler;
     }
